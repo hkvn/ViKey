@@ -17,7 +17,10 @@
 #import "OpenKeyManager.h"
 #import "MJAccessibilityUtils.h"
 #import "Logging.h"
+#import "InputSources.h"
 #import "ViKey-Swift.h"
+
+extern void UpdateInputSourceLanguage(void);
 
 AppDelegate* appDelegate;
 extern void OnTableCodeChange(void);
@@ -67,6 +70,7 @@ extern bool convertToolDontAlertWhenCompleted;
 
 #define SECURE_INPUT_NOTIFY_DELAY 10 //seconds; short password typing should not show a notification
 #define SECURE_INPUT_NOTIFICATION @"SecureInput"
+static NSString *const automaticSwitchKey = @"AutoSwitchSecureInput";
 
 //ViKey was OpenKey, which used this bundle id
 #define OPENKEY_LEGACY_BUNDLE @"com.tuyenmai.openkey"
@@ -92,6 +96,12 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     DiagnosticsWindowController *_diagnosticsWC;
     WelcomeWindowController *_welcomeWC;
     BOOL _started;
+    VKInputSources *_inputSources;
+    NSMenuItem *mnuMechanism;
+    NSMenuItem *mnuAutomaticSwitch;
+    NSString *_shortcutTitle;
+    BOOL _switchingSource;
+    BOOL _reopenedForIMKSetup;
     
     NSStatusItem *statusItem;
     NSMenu *theMenu;
@@ -116,6 +126,9 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     NSMenuItem* mnuSecureInput;
     NSMenuItem* mnuSecureInputSeparator;
     VKSecureInputState* _secureInputState;
+    VKAutomaticInputSwitch *_automaticSwitch;
+    NSTimer *_secureInputTimer;
+    NSTimeInterval _nextSecureReport;
     NSRunningApplication* _secureInputApplication;
     NSRunningApplication* _secureInputInitialApplication;
     BOOL _secureInputNotified;
@@ -132,6 +145,18 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     [_welcomeWC show];
 }
 
+//Wait until this process exits so that the single-instance check accepts the new app.
+//The path and arguments are positional parameters, never interpolated into shell source.
+-(BOOL)reopenViKey {
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
+    task.arguments = @[@"-c", @"while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open -g \"$0\"",
+                       NSBundle.mainBundle.bundlePath, @(getpid()).stringValue];
+    if (![task launchAndReturnError:nil]) return NO;
+    [NSApp terminate:nil];
+    return YES;
+}
+
 //the permission is granted but macOS does not send the keys yet: ViKey must be opened again
 -(void)askToRelaunch {
     NSAlert *alert = [[NSAlert alloc] init];
@@ -142,11 +167,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     [alert.window makeKeyAndOrderFront:nil];
     [alert.window setLevel:NSStatusWindowLevel];
     if ([alert runModal] == NSAlertFirstButtonReturn) {
-        //open again after this process quits: a new ViKey quits when an older one is still running
-        NSTask* task = [[NSTask alloc] init];
-        task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
-        task.arguments = @[@"-c", @"sleep 1; /usr/bin/open \"$0\"", [[NSBundle mainBundle] bundlePath]];
-        [task launchAndReturnError:nil];
+        if ([self reopenViKey]) return;
     }
     [NSApp terminate:nil];
 }
@@ -231,6 +252,8 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     if (_started)
         return;
     _started = YES;
+    VKSetupRequest setupRequest = [VKInputSources consumeSetupRequest];
+    _reopenedForIMKSetup = setupRequest != VKSetupNone;
     [self askToQuitOpenKey];
     
     vShowIconOnDock = (int)[[NSUserDefaults standardUserDefaults] integerForKey:@"vShowIconOnDock"];
@@ -240,6 +263,8 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     if (vSwitchKeyStatus & 0x8000)
         NSBeep();
 
+    __weak AppDelegate *weakSelf = self;
+    _inputSources = [[VKInputSources alloc] initWithToggle:^{ [weakSelf toggleInputMechanism]; }];
     [self createStatusBarMenu];
     [self startSecureInputCheck];
     
@@ -251,7 +276,23 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
             //the engine has loaded the macros: the synced file can change them now
             [[MacroSync shared] start];
             NSInteger showui = [[NSUserDefaults standardUserDefaults] integerForKey:@"ShowUIOnStartup"];
-            if (showui == 1) {
+            if (self->_reopenedForIMKSetup) {
+                //AppKit can restore the previous keyboard layout just after launch. Let it
+                //finish, and do not override a source the user picked in the meantime.
+                NSString *initial = [VKInputSources currentID];
+                self->_switchingSource = YES;
+                [self updateMechanismMenu];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                    self->_switchingSource = NO;
+                    [self updateMechanismMenu];
+                    if (![initial isEqual:VK_IMK_ID] && [initial isEqual:[VKInputSources currentID]]) {
+                        if (setupRequest == VKSetupManual)
+                            [self toggleInputMechanism];
+                        else
+                            [self checkSecureInput]; //the command may already have finished
+                    }
+                });
+            } else if (showui == 1) {
                 [self onControlPanelSelected];
             }
         }
@@ -264,6 +305,12 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     }
     [[NSUserDefaults standardUserDefaults] setInteger:1 forKey:@"NonFirstTime"];
     
+    [self refreshMechanismShortcut];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(preferencesChanged:)
+                                                name:NSUserDefaultsDidChangeNotification object:NSUserDefaults.standardUserDefaults];
+    [[NSDistributedNotificationCenter defaultCenter] addObserver:self selector:@selector(languageChangedInIMK:)
+        name:VK_IMK_LANGUAGE_CHANGED object:VK_IMK_ID suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+
     //check update if enable
     NSInteger dontCheckUpdate = [[NSUserDefaults standardUserDefaults] integerForKey:@"DontCheckUpdate"];
     if (!dontCheckUpdate)
@@ -289,8 +336,6 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 -(void) createStatusBarMenu {
     NSStatusBar *statusBar = [NSStatusBar systemStatusBar];
     statusItem = [statusBar statusItemWithLength:NSVariableStatusItemLength];
-    statusItem.button.image = [NSImage imageNamed:@"Status"];
-    statusItem.button.alternateImage = [NSImage imageNamed:@"StatusHighlighted"];
     
     theMenu = [[NSMenu alloc] initWithTitle:@""];
     [theMenu setAutoenablesItems:NO];
@@ -309,6 +354,10 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
                                                      action:@selector(onInputMethodSelected)
                                               keyEquivalent:@""];
     [theMenu addItem:[NSMenuItem separatorItem]];
+    mnuMechanism = [theMenu addItemWithTitle:@"" action:@selector(toggleInputMechanism) keyEquivalent:@""];
+    mnuAutomaticSwitch = [theMenu addItemWithTitle:@"Tự chuyển theo Secure Input" action:@selector(toggleAutomaticSwitch) keyEquivalent:@""];
+    mnuAutomaticSwitch.toolTip = @"Dùng IMK khi Secure Input bật và trở về Event Tap khi tắt.";
+    [self updateMechanismMenu];
     NSMenuItem* menuInputType = [theMenu addItemWithTitle:@"Kiểu gõ" action:nil keyEquivalent:@""];
     
     [theMenu addItem:[NSMenuItem separatorItem]];
@@ -421,6 +470,8 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     RequestNewSession();
     EngineUnlock();
 
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"MechanismHotKey"];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:automaticSwitchKey];
     [TypingToolsController restoreDefaults];
 
     [self fillData];
@@ -512,25 +563,15 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 }
 
 -(void)updateStatusIcon {
-    //Secure Input blocks typing: show a lock until it is turned off
-    if (_secureInputState.isEnabled) {
-        if (@available(macOS 11.0, *)) {
-            statusItem.button.image = [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:@"Secure Input"];
-            statusItem.button.alternateImage = nil;
-            return;
-        }
-    }
-    NSInteger grayIcon = [[NSUserDefaults standardUserDefaults] integerForKey:@"GrayIcon"];
-    //apps which always use English show the English icon
-    if (vLanguage == 1 && !IsExcludedAppActive()) {
-        statusItem.button.image = [NSImage imageNamed:@"Status"];
-        [statusItem.button.image setTemplate:(grayIcon ? YES : NO)];
-        statusItem.button.alternateImage = [NSImage imageNamed:@"StatusHighlighted"];
-    } else {
-        statusItem.button.image = [NSImage imageNamed:@"StatusEng"];
-        [statusItem.button.image setTemplate:(grayIcon ? YES : NO)];
-        statusItem.button.alternateImage = [NSImage imageNamed:@"StatusHighlightedEng"];
-    }
+    NSStatusBarButton *button = statusItem.button;
+    if (!button) return;
+    VKStatusIcon *icon = [VKStatusIcon iconForVietnamese:vLanguage == 1 && !IsExcludedAppActive()
+                                              usingIMK:_usingIMK
+                                           secureInput:_secureInputState.isEnabled
+                                            monochrome:[NSUserDefaults.standardUserDefaults boolForKey:@"GrayIcon"]];
+    button.image = icon.image;
+    button.alternateImage = icon.alternateImage;
+    button.accessibilityLabel = icon.label;
 }
 
 -(void)onImputMethodChanged:(BOOL)willNotify {
@@ -632,23 +673,199 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     [_diagnosticsWC show];
 }
 
+#pragma mark - Event Tap / InputMethodKit
+
+-(void)toggleAutomaticSwitch {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setBool:![defaults boolForKey:automaticSwitchKey] forKey:automaticSwitchKey];
+    [self refreshAutomaticSwitch];
+}
+
+-(void)refreshAutomaticSwitch {
+    BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:automaticSwitchKey];
+    if (_secureInputTimer && enabled == (_automaticSwitch != nil)) return;
+    _automaticSwitch = enabled ? [[VKAutomaticInputSwitch alloc] init] : nil;
+    mnuAutomaticSwitch.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [_secureInputTimer invalidate];
+    _secureInputTimer = [NSTimer timerWithTimeInterval:enabled ? 0.2 : 1.0 target:self
+                                             selector:@selector(checkSecureInput) userInfo:nil repeats:YES];
+    _secureInputTimer.tolerance = enabled ? 0.04 : 0.5;
+    [[NSRunLoop mainRunLoop] addTimer:_secureInputTimer forMode:NSRunLoopCommonModes];
+    [self checkSecureInput];
+    [self updateSecureInputMenu];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SettingsWindowController.settingsDidChangeNotification object:nil];
+}
+
+-(void)updateMechanismMenu {
+    NSString *action = _usingIMK ? @"Chuyển sang Event Tap" : @"Chuyển sang IMK";
+    mnuMechanism.title = _shortcutTitle ? [NSString stringWithFormat:@"%@    %@", action, _shortcutTitle] : action;
+    mnuMechanism.toolTip = _mechanismShortcutWarning ?: (_usingIMK ? @"Trở lại bố cục bàn phím trước đó" :
+        @"Lần đầu sử dụng, ViKey cài nguồn nhập vào ~/Library/Input Methods.");
+    mnuMechanism.enabled = !_switchingSource;
+}
+
+-(void)refreshMechanismShortcut {
+    MechanismShortcut *shortcut = [MechanismShortcut current];
+    OSStatus status = [_inputSources setShortcut:shortcut.registration];
+    NSString *warning = status == noErr ? shortcut.warning : @"macOS không đăng ký được phím tắt. Hãy chọn tổ hợp khác.";
+    NSString *title = status == noErr && shortcut.registration ? shortcut.title : nil;
+    if ((_mechanismShortcutWarning == warning || [_mechanismShortcutWarning isEqual:warning]) &&
+        (_shortcutTitle == title || [_shortcutTitle isEqual:title])) return;
+    _mechanismShortcutWarning = warning;
+    _shortcutTitle = title;
+    [self updateMechanismMenu];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SettingsWindowController.settingsDidChangeNotification object:nil];
+}
+
+-(void)inputSourceChanged:(BOOL)usingIMK {
+    _usingIMK = usingIMK;
+    [self updateMechanismMenu];
+    [self updateSecureInputMenu];
+    [self updateStatusIcon];
+    if (usingIMK) {
+        [[UNUserNotificationCenter currentNotificationCenter] removeDeliveredNotificationsWithIdentifiers:@[SECURE_INPUT_NOTIFICATION]];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:SettingsWindowController.settingsDidChangeNotification object:nil];
+}
+
+-(void)toggleInputMechanism {
+    [self selectIMK:![[VKInputSources currentID] isEqual:VK_IMK_ID] automatically:NO];
+}
+
+-(void)selectIMK:(BOOL)useIMK automatically:(BOOL)automatic {
+    if (_switchingSource) return;
+    _switchingSource = YES;
+    [self updateMechanismMenu];
+    BOOL secure = IsSecureEventInputEnabled();
+    VKAutomaticInputSwitch *policy = _automaticSwitch;
+    NSError *error = nil;
+    NSString *target = [_inputSources selectIMK:useIMK automatically:automatic error:&error];
+    //TIS also notifies us of manual source changes. Refresh now to close the gap before the next key.
+    UpdateInputSourceLanguage();
+    if (!target) {
+        //An automatic retry can arrive well after the initial launch callback. Never loop on a stale TIS cache.
+        if ([error.domain isEqual:VKInputSourceErrorDomain] && error.code == VKInputSourceNeedsRelaunch && !_reopenedForIMKSetup) {
+            VKLog(@"keyboard", @"new IMK source not visible in this process, reopening ViKey once");
+            [VKInputSources requestSetupAfterRelaunch:automatic ? VKSetupAutomatic : VKSetupManual];
+            if ([self reopenViKey]) return;
+            [VKInputSources consumeSetupRequest];
+        }
+        if (automatic && [error.domain isEqual:VKInputSourceErrorDomain] && error.code == VKInputSourceOtherMethod) {
+            [policy didSelectForSecureInput:secure manually:NO];
+            _switchingSource = NO;
+            [self updateMechanismMenu];
+            return;
+        }
+        VKLog(@"keyboard", @"selection error %@ (%ld)", error.domain, (long)error.code);
+        [self showMechanismError:error.localizedDescription automaticPolicy:automatic ? policy : nil];
+        return;
+    }
+    //A successful TIS call does not guarantee the field accepts this source (e.g. password fields).
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        UpdateInputSourceLanguage();
+        if (![[VKInputSources currentID] isEqual:target]) {
+            [self showMechanismError:@"Nguồn nhập chưa đổi. Hãy rời ô mật khẩu hoặc chọn ViKey trong menu nguồn nhập của macOS."
+                     automaticPolicy:automatic ? policy : nil];
+            return;
+        }
+        self->_switchingSource = NO;
+        [policy didSelectForSecureInput:secure manually:!automatic];
+        [self updateMechanismMenu];
+        NSString *mode = self->_usingIMK ? @"IMK" : @"Event Tap";
+        if (automatic) {
+            VKLog(@"keyboard", @"automatically switched to %@", mode);
+            return; //the menu bar icon is enough when commands repeatedly toggle Secure Input
+        }
+        NSString *language = vLanguage && !IsExcludedAppActive() ? @"Tiếng Việt" : @"English";
+        if (!self->_usingIMK && IsSecureEventInputEnabled()) language = @"Secure Input đang bật";
+        [TypingToolsController showMode:[NSString stringWithFormat:@"%@ · %@", mode, language]];
+        VKLog(@"keyboard", @"switched to %@", mode);
+    });
+}
+
+-(void)showMechanismError:(NSString*)message automaticPolicy:(VKAutomaticInputSwitch*)policy {
+    _switchingSource = NO;
+    [self updateMechanismMenu];
+    VKLog(@"keyboard", @"input source switch failed");
+    if (policy) {
+        [policy selectionFailedAt:NSProcessInfo.processInfo.systemUptime];
+        return; //do not open modal windows or interrupt the foreground app
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Chưa chuyển được cơ chế nhập";
+    alert.informativeText = message ?: @"Hãy kiểm tra nguồn nhập trong Cài đặt hệ thống → Bàn phím.";
+    alert.window.level = NSStatusWindowLevel;
+    [alert runModal];
+}
+
+-(void)languageChangedInIMK:(NSNotification*)note {
+    if (!_started) return;
+    CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+    [self fillData];
+    OnInputMethodChanged();
+}
+
+//Defaults may change on the keyboard thread. Keep TIS, Carbon and cross-process calls on the main thread.
+-(void)preferencesChanged:(NSNotification*)note {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self refreshMechanismShortcut];
+        [self refreshAutomaticSwitch];
+        if (!self->_usingIMK) return;
+        [[NSUserDefaults standardUserDefaults] synchronize];
+        [[NSDistributedNotificationCenter defaultCenter] postNotificationName:VK_IMK_SETTINGS_CHANGED
+                                                                       object:VK_APP_ID userInfo:nil deliverImmediately:YES];
+    });
+}
+
 #pragma mark -Secure Input
-//While an app turns on Secure Input (password field, Terminal "Secure Keyboard Entry",...),
-//macOS does not send keys to any input method, so OpenKey can not type. Tell the user why.
 -(void)startSecureInputCheck {
     _secureInputState = [[VKSecureInputState alloc] init];
     if (@available(macOS 10.14, *)) {
         [UNUserNotificationCenter currentNotificationCenter].delegate = self;
     }
-    //there is no notification for Secure Input changes, so check it often (it is a cheap call)
-    NSTimer* timer = [NSTimer timerWithTimeInterval:1.0 target:self selector:@selector(checkSecureInput) userInfo:nil repeats:YES];
-    timer.tolerance = 0.5;
-    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
-    [self checkSecureInput];
+    [self refreshAutomaticSwitch];
+}
+
+//Check the field type only when a switch is due. Never read the field's text.
+static BOOL allowAutomaticSwitch(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    if (!session || [session[@"CGSSessionScreenIsLocked"] boolValue] ||
+        (session[@"kCGSSessionOnConsoleKey"] && ![session[@"kCGSSessionOnConsoleKey"] boolValue])) return NO;
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!front || [front.bundleIdentifier isEqual:@"com.apple.loginwindow"]) return NO;
+
+    AXUIElementRef app = AXUIElementCreateApplication(front.processIdentifier);
+    if (!app) return NO;
+    AXUIElementSetMessagingTimeout(app, 0.05);
+    CFTypeRef element = NULL, subrole = NULL;
+    AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &element);
+    CFRelease(app);
+    if (element && CFGetTypeID(element) == AXUIElementGetTypeID()) {
+        AXUIElementSetMessagingTimeout((AXUIElementRef)element, 0.05);
+        AXUIElementCopyAttributeValue((AXUIElementRef)element, kAXSubroleAttribute, &subrole);
+    }
+    if (element) CFRelease(element);
+    return ![CFBridgingRelease(subrole) isEqual:(__bridge NSString*)kAXSecureTextFieldSubrole];
 }
 
 -(void)checkSecureInput {
     BOOL on = IsSecureEventInputEnabled();
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    //Only sample the flag on fast ticks. Looking up the owner is for diagnostics, at most once a second.
+    if (on != _secureInputState.isEnabled || (on && now >= _nextSecureReport)) {
+        _nextSecureReport = now + 1;
+        [self updateSecureInputObservation:on];
+    }
+    if (!_automaticSwitch || _switchingSource || ![OpenKeyManager isInited]) return;
+    if (![_automaticSwitch shouldSwitchForSecureInput:on usingIMK:_usingIMK at:now]) return;
+    //Do not switch out of IMK in the middle of a burst of typing.
+    if (!on && _usingIMK && CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGEventKeyDown) < 0.6)
+        return;
+    if (allowAutomaticSwitch() && IsSecureEventInputEnabled() == on)
+        [self selectIMK:on automatically:YES];
+}
+
+-(void)updateSecureInputObservation:(BOOL)on {
     pid_t pid = 0;
     if (on) {
         NSDictionary* session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
@@ -666,6 +883,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 
     if (on != wasOn) {
         _secureInputNotified = NO;
+        RequestNewSession();
         if (on)
             VKLog(@"secure-input", @"on (macOS reports %@; unverified; first observed with %@)",
                   _secureInputState.reportedAppDescription, _secureInputState.initialAppDescription);
@@ -685,7 +903,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     }
 
     //notify only in Vietnamese mode: in English mode typing still works
-    if (on && !_secureInputNotified && vLanguage == 1 &&
+    if (on && !_usingIMK && !_secureInputNotified && vLanguage == 1 &&
         -[_secureInputState.detectedAt timeIntervalSinceNow] >= SECURE_INPUT_NOTIFY_DELAY) {
         _secureInputNotified = YES;
         [self notifySecureInput];
@@ -734,12 +952,14 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 }
 
 -(void)updateSecureInputMenu {
-    mnuSecureInput.title = @"Không gõ được: Secure Input đang bật…";
+    mnuSecureInput.title = _usingIMK ? @"Secure Input đang bật · Đang dùng IMK…" : @"Secure Input đang chặn Event Tap…";
     mnuSecureInput.hidden = !_secureInputState.isEnabled;
     mnuSecureInputSeparator.hidden = !_secureInputState.isEnabled;
     NSString* details = _secureInputState.isEnabled ? _secureInputState.detailsDescription : nil;
     mnuSecureInput.toolTip = details;
-    statusItem.button.toolTip = details ? [NSString stringWithFormat:@"Secure Input đang bật\n%@", details] : nil;
+    NSString *mode = _usingIMK ? @"ViKey · IMK" : @"ViKey · Event Tap";
+    if (_automaticSwitch) mode = [mode stringByAppendingString:@" · Tự động"];
+    statusItem.button.toolTip = details ? [NSString stringWithFormat:@"%@\nSecure Input đang bật\n%@", mode, details] : mode;
 }
 
 -(void)notifySecureInput {
@@ -749,12 +969,13 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
         [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError* error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 //Authorization can return after Secure Input is off or another observation has started.
-                if (!granted || ![detectedAt isEqualToDate:self->_secureInputState.detectedAt])
+                if (!granted || self->_usingIMK || ![detectedAt isEqualToDate:self->_secureInputState.detectedAt])
                     return;
                 UNMutableNotificationContent* content = [[UNMutableNotificationContent alloc] init];
-                content.title = @"ViKey không gõ được tiếng Việt";
-                content.body = [NSString stringWithFormat:@"Secure Input đang bật. macOS báo: %@. Bấm để xem cách khắc phục.",
-                                self->_secureInputState.reportedAppDescription];
+                content.title = @"Secure Input đang chặn Event Tap";
+                content.body = self->_shortcutTitle
+                    ? [NSString stringWithFormat:@"Nhấn %@ để chuyển sang IMK và gõ tiếng Việt trong ô văn bản thường.", self->_shortcutTitle]
+                    : @"Chọn Chuyển sang IMK trong menu ViKey để gõ tiếng Việt trong ô văn bản thường.";
                 UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:SECURE_INPUT_NOTIFICATION content:content trigger:nil];
                 [center addNotificationRequest:request withCompletionHandler:nil];
             });
@@ -771,25 +992,22 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 
     NSAlert *alert = [[NSAlert alloc] init];
     [alert setMessageText:@"Secure Input đang bật"];
-    NSString* explanation = @"Tên macOS báo có thể chỉ là ứng dụng phía trước, không phải ứng dụng đã bật Secure Input. "
-                            @"Ứng dụng khi phát hiện cũng chỉ là đầu mối để kiểm tra.\n\n"
-                            @"Secure Input bảo vệ việc nhập mật khẩu và chặn phím gửi tới ViKey. Cách kiểm tra:\n"
-                            @"• Rời khỏi ô mật khẩu hoặc đóng cửa sổ đó.\n"
-                            @"• Terminal, iTerm, Ghostty: tắt \"Secure Keyboard Entry\" trong menu của ứng dụng.\n"
-                            @"• Ghostty tự bật khi đoán là bạn gõ mật khẩu. Có thể thêm "
-                            @"\"macos-auto-secure-input = false\" vào cấu hình rồi nạp lại (⌘⇧,).\n"
-                            @"• Trình quản lý mật khẩu (1Password, Bitwarden,…): đóng cửa sổ của nó.\n"
-                            @"• loginwindow, hoặc vẫn bị: khoá màn hình rồi mở khoá lại.\n\n"
-                            @"Sau mỗi bước, xem Secure Input có chuyển sang Tắt không để xác nhận nguyên nhân.";
+    NSString* explanation = @"Secure Input chặn Event Tap. Bạn có thể dùng IMK trong ô văn bản thường mà không cần tắt Secure Input của Terminal. Ô mật khẩu vẫn do macOS bảo vệ.\n\n"
+                            @"Tên ứng dụng macOS báo và ứng dụng khi phát hiện chỉ là đầu mối, có thể khác ứng dụng đã bật Secure Input.";
     [alert setInformativeText:[NSString stringWithFormat:@"%@\n\n%@", _secureInputState.detailsDescription, explanation]];
-    [alert addButtonWithTitle:@"OK"];
+    BOOL offerIMK = !_usingIMK;
+    if (offerIMK) [alert addButtonWithTitle:@"Chuyển sang IMK"];
+    [alert addButtonWithTitle:@"Đóng"];
     BOOL canOpenApp = app != nil;
     if (canOpenApp)
         [alert addButtonWithTitle:[NSString stringWithFormat:@"Mở %@", app.localizedName ?: @"ứng dụng macOS báo"]];
 
     [alert.window makeKeyAndOrderFront:nil];
     [alert.window setLevel:NSStatusWindowLevel];
-    if ([alert runModal] == NSAlertSecondButtonReturn && canOpenApp && !app.terminated)
+    NSModalResponse response = [alert runModal];
+    if (offerIMK && response == NSAlertFirstButtonReturn && !_usingIMK)
+        [self toggleInputMechanism];
+    else if (response == (offerIMK ? NSAlertThirdButtonReturn : NSAlertSecondButtonReturn) && canOpenApp && !app.terminated)
         [app activateWithOptions:0];
 }
 
@@ -836,6 +1054,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 -(void)activeAppChanged: (NSNotification*)note {
     //the typing app changes too: it applies its remembered mode (smart switch) and the "always English" list
     OnFrontAppChanged();
+    [_automaticSwitch frontApplicationChanged];
     [self updateStatusIcon];
 }
 

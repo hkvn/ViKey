@@ -9,6 +9,7 @@ extern "C" void RequestNewSession(void);
 extern "C" void ReloadTypingTools(void);
 extern "C" CGEventRef OpenKeyCallback(CGEventTapProxy, CGEventType, CGEventRef, void*);
 extern int vSendKeyStepByStep;
+extern "C" bool _usingIMK;
 extern "C" NSString* _targetApp;
 extern "C" NSString* _typingApp;
 extern "C" CFAbsoluteTime _targetAppTime;
@@ -46,8 +47,8 @@ extern "C" int PressDictionarySave(id root) {
     if (![element isAccessibilityEnabled]) return 0;
     return [element accessibilityPerformPress] ? 1 : 0;
 }
-extern "C" int PressFnSwitch(id root) {
-    id element = ElementWithIdentifier(root, @"switch-with-fn");
+extern "C" int PressSettingsSwitch(id root, NSString *identifier) {
+    id element = ElementWithIdentifier(root, identifier);
     if (![element isKindOfClass:NSSwitch.class]) return 0;
     //SwiftUI's native switch advertises AXPress but does not implement the
     //protocol method in-process. Exercise its real target/action instead.
@@ -264,6 +265,14 @@ extern "C" int RunTypingIntegration(void) {
     OpenKeyInit(); vLanguage = 1;
     testFnSwitch(d);
     testRaycastDelivery();
+    reset();
+    _usingIMK = true;
+    type(@"chaof ");
+    check(@"IMK owns all composition, tap does not emit replacements", [output isEqual:@"chaof "] && !directPosts && !tapPosts);
+    check(@"IMK owns language shortcuts", shortcut(14) && vLanguage == 1);
+    _usingIMK = false;
+    reset(); type(@"chaof ");
+    check(@"Event Tap works after returning from IMK", [output isEqual:@"chào "]);
     reset(); type(@"chaof "); check(@"baseline event callback still types Vietnamese", [output isEqualToString:@"chào "]);
     reset(); type(@"pass "); check(@"literal dictionary restores original physical keys", [output isEqualToString:@"pass "]);
     reset(); type(@"Notion "); check(@"literal restoration preserves original case", [output isEqualToString:@"Notion "]);

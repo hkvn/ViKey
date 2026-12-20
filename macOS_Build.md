@@ -7,6 +7,8 @@ Yêu cầu:
 
 Dự án Xcode: `Sources/OpenKey/macOS/OpenKey.xcodeproj`, scheme `OpenKey`, sản phẩm là `ViKey.app`.
 
+Target `OpenKey` tự build và ký `ViKeyInput.app`, đóng gói tại `ViKey.app/Contents/Helpers/`. Cả hai cùng biên dịch bộ xử lý C++ trong `Sources/OpenKey/engine`. Lần đầu chuyển sang IMK, dù tự động hay bằng **⌃⌥I**, ViKey chép helper vào `~/Library/Input Methods/` và đăng ký với macOS. Nếu macOS chưa cập nhật danh sách nguồn nhập, ViKey mở lại một lần và kiểm tra lại Secure Input trước khi tiếp tục chuyển tự động.
+
 ### Build bằng dòng lệnh
 
 ```sh
@@ -32,9 +34,32 @@ scripts/run-tests.sh
 ```
 
 - `Tests/engine`: bộ gõ (Telex, VNI, chính tả, cách đặt dấu), công cụ chuyển mã, gõ tắt (cả giá trị tự động như `{date}`), bộ nhớ theo ứng dụng, chuyển đổi UTF-8. Viết bằng C++, không cần Xcode project.
+- `Tests/inputmethod` kiểm tra phím tắt Carbon, chọn và khôi phục nguồn nhập, ghép chữ và chuyển cài đặt khi đang gõ. Các bài kiểm thử dùng nguồn nhập và ứng dụng giả lập, không đổi bàn phím hệ thống.
 - `Tests/settings`: logic của cửa sổ Cài đặt (phím tắt, các tuỳ chọn), đọc file gõ tắt của UniKey / EVKey / macOS, đồng bộ gõ tắt qua thư mục. Dùng bản giả của AppDelegate nên không đụng tới cài đặt thật.
 
+### Kiểm tra chuyển cơ chế trên máy
+
+Để đo thời gian chuyển hai chiều, mở ViKey, bật **Tự chuyển theo Secure Input** và chọn ABC. Chạy lệnh sau từ thư mục gốc khi Secure Input đang tắt. Để bàn phím nghỉ khoảng 6 giây.
+
+```sh
+mkdir -p build
+clang -fobjc-arc -I Sources/OpenKey/macOS/InputMethod -framework Cocoa -framework Carbon \
+  Tests/macos/AutomaticInputSwitchSmoke.m -o build/auto-switch-smoke
+build/auto-switch-smoke
+```
+
+Bài thử này tạo hai yêu cầu Secure Input thật, cách nhau 0,8 giây. Nó chỉ quan sát nguồn nhập do ViKey chọn và chỉ nhả yêu cầu của tiến trình thử. Vì có tác động đến bàn phím đang dùng, bài thử được chạy riêng ngoài `scripts/run-tests.sh`.
+
+Để kiểm tra cả việc gõ và phím tắt, làm theo các bước sau.
+
+1. Mở ViKey, chọn ABC, Telex và tiếng Việt. Bật **Tự chuyển theo Secure Input** trong menu ViKey.
+2. Bật Secure Keyboard Entry của Terminal. Đợi chữ **i** xuất hiện trên biểu tượng ViKey. Trong ô văn bản thường đang ở chế độ **V**, gõ `chaof tieengs vieetj` kèm dấu cách. Kiểm tra kết quả `chào tiếng việt` và trạng thái IMK trong *Chẩn đoán…*.
+3. Tắt rồi bật lại Secure Keyboard Entry trong vòng một giây. ViKey phải giữ IMK. Khi tắt liên tục hơn hai giây và ngừng gõ, kiểm tra chữ **e**, bố cục ABC và kết quả gõ bằng Event Tap.
+4. Nhấn **⌃⌥I**. Kiểm tra IMK vẫn được giữ sau khi chờ và đổi ứng dụng. Bật rồi tắt Secure Keyboard Entry, kiểm tra ViKey tự trở lại Event Tap. Tắt tuỳ chọn tự động và thử lại hai chiều bằng **⌃⌥I**. Khôi phục cài đặt ban đầu sau khi thử.
+
 ### Luồng bắt phím và nhật ký
+
+- `VKInputSources` đăng ký phím chuyển cơ chế qua Carbon. Khi macOS chọn nguồn nhập ViKey, Event Tap ngừng xử lý phím. IMK nhận phím từ ứng dụng qua `IMKInputController` và đọc cài đặt từ miền `com.hkvn.vikey`. Thông báo giữa hai tiến trình chỉ báo thay đổi cài đặt hoặc ngôn ngữ.
 
 - ViKey nhận phím trên một luồng riêng (`OpenKeyManager`), để cửa sổ hay hộp thoại trên luồng chính không làm chậm việc gõ. Bộ gõ và dữ liệu dùng chung (gõ tắt, bộ nhớ theo ứng dụng, phiên gõ) được bảo vệ bằng `ENGINE_LOCK` (xem `Engine.h`). Luồng bắt phím không bao giờ chờ luồng chính, chỉ gửi việc bằng `dispatch_async`.
 - Nhật ký dùng `VKLog` (`Logging.h`): hiện trong cửa sổ *Chẩn đoán…* và trong Console.app với subsystem `com.hkvn.vikey`. Không bao giờ ghi nội dung người dùng gõ.

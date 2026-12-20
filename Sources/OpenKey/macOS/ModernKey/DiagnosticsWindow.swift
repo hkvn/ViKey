@@ -113,16 +113,21 @@ final class DiagnosticsModel: ObservableObject {
 
         let trusted = AXIsProcessTrusted()
         let secureInput = appDelegate?.secureInputStatus()
+        let imk = appDelegate?.usingIMK ?? false
         let tap: String
-        if !status.tapRunning {
+        if imk {
+            tap = "Tạm ngưng khi dùng IMK"
+        } else if !status.tapRunning {
             tap = "Chưa chạy"
         } else {
             tap = status.tapEnabled ? "Đang chạy" : "Bị macOS tắt"
         }
         let state = DiagnosticsSection(title: "Trạng thái", rows: [
             DiagnosticsRow(label: "Quyền Trợ năng (Accessibility)", value: trusted ? "Đã cấp" : "Chưa cấp", warning: !trusted),
-            DiagnosticsRow(label: "Bắt phím", value: tap, warning: !status.tapRunning || !status.tapEnabled),
-            DiagnosticsRow(label: "Secure Input", value: secureInput != nil ? "Bật" : "Tắt", warning: secureInput != nil),
+            DiagnosticsRow(label: "Cơ chế nhập", value: imk ? "InputMethodKit (IMK)" : "Event Tap"),
+            DiagnosticsRow(label: "Tự chuyển theo Secure Input", value: UserDefaults.standard.bool(forKey: Option.autoSwitchSecureInput.rawValue) ? "Bật" : "Tắt"),
+            DiagnosticsRow(label: "Bắt phím", value: tap, warning: !imk && (!status.tapRunning || !status.tapEnabled)),
+            DiagnosticsRow(label: "Secure Input", value: secureInput != nil ? "Bật" : "Tắt", warning: secureInput != nil && !imk),
             DiagnosticsRow(label: "Chế độ gõ", value: vLanguage != 0 ? "Tiếng Việt" : "English"),
             DiagnosticsRow(label: "Kiểu gõ", value: inputType),
             DiagnosticsRow(label: "Bảng mã", value: codeTable),
@@ -152,7 +157,7 @@ final class DiagnosticsModel: ObservableObject {
             let name = "\(running.bundleIdentifier ?? "") \(running.localizedName ?? "")".lowercased()
             return otherInputMethods.contains { name.contains($0) }
         }.compactMap { $0.localizedName }
-        let otherLanguageOff = !status.englishInputSource && vOtherLanguage != 0
+        let otherLanguageOff = !imk && !status.englishInputSource && vOtherLanguage != 0
         let keyboard = DiagnosticsSection(title: "Bàn phím", rows: [
             DiagnosticsRow(label: "Nguồn nhập", value: status.inputSource + (otherLanguageOff ? " (không phải tiếng Anh: ViKey tạm tắt)" : ""),
                            warning: otherLanguageOff),
@@ -190,7 +195,7 @@ final class DiagnosticsModel: ObservableObject {
                 DiagnosticsRow(label: "Ứng dụng khi phát hiện", value: appDelegate?.secureInputInitialApp() ?? "Chưa xác định",
                                application: appDelegate?.secureInputInitialApplication()),
                 DiagnosticsRow(label: "Độ tin cậy", value: "Chưa xác minh. macOS có thể chỉ báo ứng dụng phía trước; ứng dụng khi phát hiện cũng chỉ là đầu mối."),
-                DiagnosticsRow(label: "Cách kiểm tra", value: "Tắt Secure Keyboard Entry hoặc đóng ô mật khẩu trong ứng dụng nghi vấn, rồi xem Secure Input có chuyển sang Tắt không."),
+                DiagnosticsRow(label: "Cách gõ", value: imk ? "Đang dùng IMK. Ô mật khẩu vẫn do macOS bảo vệ." : "Chọn Chuyển sang IMK trong menu ViKey để gõ trong ô văn bản thường."),
             ]))
         }
         return sections + [state, apps, keyboard, performance, settings]

@@ -53,6 +53,29 @@ struct TypingSettingsView: View {
                 }
             }
 
+            Section("Cơ chế nhập") {
+                OptionToggle(title: "Tự chuyển theo Secure Input",
+                             help: "Dùng IMK khi bật, trở về Event Tap khi tắt.",
+                             isOn: model.binding(.autoSwitchSecureInput))
+                    .accessibilityIdentifier("auto-switch-secure-input")
+                    .accessibilityLabel("Tự chuyển theo Secure Input")
+                LabeledContent("Chuyển Event Tap / IMK") {
+                    HotKeyEditor(status: model.mechanismKeyBinding)
+                }
+                .accessibilityElement(children: .contain)
+                HStack {
+                    Text(model.usingIMK ? "Đang dùng IMK" : "Đang dùng Event Tap")
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Button(model.usingIMK ? "Dùng Event Tap" : "Dùng IMK") { appDelegate?.toggleInputMechanism() }
+                        .accessibilityIdentifier("toggle-input-mechanism")
+                        .help(model[.autoSwitchSecureInput] ? "Giữ lựa chọn này đến khi Secure Input đổi trạng thái." : "Chuyển cơ chế nhập.")
+                }
+                if let warning = model.mechanismWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                }
+            }
+
             Section("Phím tắt") {
                 LabeledContent("Chuyển Tiếng Việt / English") {
                     HotKeyEditor(status: model.switchKeyStatusBinding)

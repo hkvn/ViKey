@@ -19,6 +19,10 @@ NS_ASSUME_NONNULL_BEGIN
 -(void)onImputMethodChanged:(BOOL)willNotify;
 -(void)onInputMethodSelected;
 -(void)updateStatusIcon;
+@property (nonatomic, readonly) BOOL usingIMK;
+@property (nonatomic, readonly, nullable) NSString* mechanismShortcutWarning;
+-(void)toggleInputMechanism;
+-(void)inputSourceChanged:(BOOL)usingIMK;
 
 -(void)onInputTypeSelectedIndex:(int)index;
 -(void)onCodeTableChanged:(int)index;

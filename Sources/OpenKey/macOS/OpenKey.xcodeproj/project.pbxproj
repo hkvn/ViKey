@@ -19,6 +19,7 @@
 		A5C0FFEE2A00000000000014 /* AppsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000013 /* AppsModel.swift */; };
 		A5C0FFEE2A00000000000023 /* Logging.m in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000022 /* Logging.m */; };
 		A5C0FFEE2A00000000000025 /* DiagnosticsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000024 /* DiagnosticsWindow.swift */; };
+		A5C0FFEE2A00000000000041 /* StatusIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000040 /* StatusIcon.swift */; };
 		A5C0FFEE2A00000000000027 /* MacroFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000026 /* MacroFile.swift */; };
 		A5C0FFEE2A00000000000029 /* MacroSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000028 /* MacroSync.swift */; };
 		A5C0FFEE2A0000000000002B /* SecureInputState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A0000000000002A /* SecureInputState.swift */; };
@@ -54,8 +55,53 @@
 		23F512852336386200397988 /* MJAccessibilityUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 23F512832336386200397988 /* MJAccessibilityUtils.m */; };
 		A534F32629D8B78100296F25 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23874B0F220160A500000BC8 /* Carbon.framework */; };
 		A5C0FFEE2A00000000000002 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A5C0FFEE2A00000000000001 /* UserNotifications.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
+		B17E00000000000000000014 /* InputSources.m in Sources */ = {isa = PBXBuildFile; fileRef = B17E00000000000000000012 /* InputSources.m */; };
+		B17E00000000000000000064 /* Composer.mm in Sources */ = {isa = PBXBuildFile; fileRef = B17E0000000000000000000B /* Composer.mm */; };
+		B17E00000000000000000065 /* EngineGlobals.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B17E0000000000000000000C /* EngineGlobals.cpp */; };
+		B17E00000000000000000066 /* InputController.mm in Sources */ = {isa = PBXBuildFile; fileRef = B17E0000000000000000000D /* InputController.mm */; };
+		B17E00000000000000000067 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = B17E0000000000000000000E /* main.m */; };
+		B17E00000000000000000068 /* Engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 23E2E49A2314FD3A006CCC3E /* Engine.cpp */; };
+		B17E00000000000000000069 /* Vietnamese.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 23E2E49B2314FD3A006CCC3E /* Vietnamese.cpp */; };
+		B17E0000000000000000006A /* Macro.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 23E2E4952314FD3A006CCC3E /* Macro.cpp */; };
+		B17E0000000000000000006B /* ConvertTool.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 233C4A6F231F937900DD7052 /* ConvertTool.cpp */; };
+		B17E0000000000000000006C /* SmartSwitchKey.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 23E2E4982314FD3A006CCC3E /* SmartSwitchKey.cpp */; };
+		B17E00000000000000000078 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 238519FB21F1BF4900E79A41 /* Cocoa.framework */; };
+		B17E00000000000000000079 /* Carbon.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 23874B0F220160A500000BC8 /* Carbon.framework */; };
+		B17E0000000000000000007A /* InputMethodKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B17E00000000000000000003 /* InputMethodKit.framework */; };
+		B17E0000000000000000008C /* Status.png in Resources */ = {isa = PBXBuildFile; fileRef = 232DB1E121FAED280049A0B5 /* Status.png */; };
+		B17E0000000000000000008D /* Status@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 232DB1E221FAED280049A0B5 /* Status@2x.png */; };
+		B17E0000000000000000008E /* Icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 238AF97022042EC600AEFA17 /* Icon.icns */; };
+		B17E0000000000000000001F /* ViKeyInput.app in Embed ViKeyInput */ = {isa = PBXBuildFile; fileRef = B17E00000000000000000002 /* ViKeyInput.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B17E0000000000000000001E /* Embed ViKeyInput */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
+			files = (
+				B17E0000000000000000001F /* ViKeyInput.app in Embed ViKeyInput */,
+			);
+			name = "Embed ViKeyInput";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXContainerItemProxy section */
+		B17E00000000000000000006 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 232EDA4C21F1B33E0085D362 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B17E00000000000000000004;
+			remoteInfo = ViKeyInput;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		B17E00000000000000000005 /* PBXTargetDependency */ = {isa = PBXTargetDependency; target = B17E00000000000000000004 /* ViKeyInput */; targetProxy = B17E00000000000000000006 /* PBXContainerItemProxy */; };
+/* End PBXTargetDependency section */
 
 /* Begin PBXFileReference section */
 		A5C0FFEE2A00000000000038 /* MacroFunctions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroFunctions.swift; sourceTree = "<group>"; };
@@ -72,6 +118,7 @@
 		A5C0FFEE2A00000000000020 /* Logging.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Logging.h; sourceTree = "<group>"; };
 		A5C0FFEE2A00000000000022 /* Logging.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Logging.m; sourceTree = "<group>"; };
 		A5C0FFEE2A00000000000024 /* DiagnosticsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsWindow.swift; sourceTree = "<group>"; };
+		A5C0FFEE2A00000000000040 /* StatusIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusIcon.swift; sourceTree = "<group>"; };
 		A5C0FFEE2A00000000000026 /* MacroFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroFile.swift; sourceTree = "<group>"; };
 		A5C0FFEE2A00000000000028 /* MacroSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacroSync.swift; sourceTree = "<group>"; };
 		A5C0FFEE2A0000000000002A /* SecureInputState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureInputState.swift; sourceTree = "<group>"; };
@@ -133,6 +180,17 @@
 		23E2E49C2314FD3A006CCC3E /* SmartSwitchKey.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SmartSwitchKey.h; sourceTree = "<group>"; };
 		23F512832336386200397988 /* MJAccessibilityUtils.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = MJAccessibilityUtils.m; sourceTree = "<group>"; };
 		23F512842336386200397988 /* MJAccessibilityUtils.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = MJAccessibilityUtils.h; sourceTree = "<group>"; };
+		B17E0000000000000000000A /* Composer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Composer.h; sourceTree = "<group>"; };
+		B17E0000000000000000000B /* Composer.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = Composer.mm; sourceTree = "<group>"; };
+		B17E0000000000000000000C /* EngineGlobals.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = EngineGlobals.cpp; sourceTree = "<group>"; };
+		B17E0000000000000000000D /* InputController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = InputController.mm; sourceTree = "<group>"; };
+		B17E0000000000000000000E /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		B17E0000000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B17E00000000000000000010 /* Shared.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Shared.h; sourceTree = "<group>"; };
+		B17E00000000000000000011 /* InputSources.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = InputSources.h; sourceTree = "<group>"; };
+		B17E00000000000000000012 /* InputSources.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = InputSources.m; sourceTree = "<group>"; };
+		B17E00000000000000000002 /* ViKeyInput.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ViKeyInput.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B17E00000000000000000003 /* InputMethodKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = InputMethodKit.framework; path = System/Library/Frameworks/InputMethodKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -148,6 +206,16 @@
 				23851A0021F1BFA300E79A41 /* Cocoa.framework in Frameworks */,
 				238519FF21F1BF8A00E79A41 /* EventKit.framework in Frameworks */,
 				238519F821F1BF3C00E79A41 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17E0000000000000000001A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B17E00000000000000000078 /* Cocoa.framework in Frameworks */,
+				B17E00000000000000000079 /* Carbon.framework in Frameworks */,
+				B17E0000000000000000007A /* InputMethodKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -175,6 +243,7 @@
 			children = (
 				23E2E4932314FD3A006CCC3E /* engine */,
 				2344220522F42F70009E47D4 /* OpenKey.entitlements */,
+				B17E00000000000000000001 /* InputMethod */,
 				232EDA5621F1B33E0085D362 /* ModernKey */,
 				2397059223143266002DDEA7 /* OpenKeyUpdate */,
 				232EDA5521F1B33E0085D362 /* Products */,
@@ -186,6 +255,7 @@
 			isa = PBXGroup;
 			children = (
 				232EDA5421F1B33E0085D362 /* OpenKey.app */,
+				B17E00000000000000000002 /* ViKeyInput.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -196,6 +266,8 @@
 				232DB1DF21FAED280049A0B5 /* Resources */,
 				23F512842336386200397988 /* MJAccessibilityUtils.h */,
 				23F512832336386200397988 /* MJAccessibilityUtils.m */,
+				B17E00000000000000000011 /* InputSources.h */,
+				B17E00000000000000000012 /* InputSources.m */,
 				232EDA5721F1B33E0085D362 /* AppDelegate.h */,
 				232EDA5821F1B33E0085D362 /* AppDelegate.m */,
 				232EDA5D21F1B33F0085D362 /* Assets.xcassets */,
@@ -219,6 +291,7 @@
 				A5C0FFEE2A00000000000020 /* Logging.h */,
 				A5C0FFEE2A00000000000022 /* Logging.m */,
 				A5C0FFEE2A00000000000024 /* DiagnosticsWindow.swift */,
+				A5C0FFEE2A00000000000040 /* StatusIcon.swift */,
 				A5C0FFEE2A00000000000026 /* MacroFile.swift */,
 				A5C0FFEE2A00000000000028 /* MacroSync.swift */,
 				A5C0FFEE2A0000000000002A /* SecureInputState.swift */,
@@ -255,6 +328,7 @@
 				233C4A6D231F923D00DD7052 /* AppKit.framework */,
 				23A984BE220ED07E000914A2 /* IOKit.framework */,
 				23963B4F22040C720097189E /* ServiceManagement.framework */,
+				B17E00000000000000000003 /* InputMethodKit.framework */,
 				23874B0F220160A500000BC8 /* Carbon.framework */,
 				A5C0FFEE2A00000000000001 /* UserNotifications.framework */,
 				238519FD21F1BF5100E79A41 /* EventKit.framework */,
@@ -300,6 +374,20 @@
 			path = ../engine;
 			sourceTree = "<group>";
 		};
+		B17E00000000000000000001 /* InputMethod */ = {
+			isa = PBXGroup;
+			children = (
+				B17E0000000000000000000A /* Composer.h */,
+				B17E0000000000000000000B /* Composer.mm */,
+				B17E0000000000000000000C /* EngineGlobals.cpp */,
+				B17E0000000000000000000D /* InputController.mm */,
+				B17E0000000000000000000E /* main.m */,
+				B17E0000000000000000000F /* Info.plist */,
+				B17E00000000000000000010 /* Shared.h */,
+			);
+			path = InputMethod;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -310,14 +398,31 @@
 				232EDA5021F1B33E0085D362 /* Sources */,
 				232EDA5121F1B33E0085D362 /* Frameworks */,
 				232EDA5221F1B33E0085D362 /* Resources */,
+				B17E0000000000000000001E /* Embed ViKeyInput */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B17E00000000000000000005 /* PBXTargetDependency */,
 			);
 			name = OpenKey;
 			productName = ModernKey;
 			productReference = 232EDA5421F1B33E0085D362 /* OpenKey.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B17E00000000000000000004 /* ViKeyInput */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B17E00000000000000000007 /* Build configuration list for PBXNativeTarget "ViKeyInput" */;
+			buildPhases = (
+				B17E00000000000000000019 /* Sources */,
+				B17E0000000000000000001A /* Frameworks */,
+				B17E0000000000000000001B /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = ViKeyInput;
+			productName = ViKeyInput;
+			productReference = B17E00000000000000000002 /* ViKeyInput.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -353,6 +458,7 @@
 			projectRoot = "";
 			targets = (
 				232EDA5321F1B33E0085D362 /* OpenKey */,
+				B17E00000000000000000004 /* ViKeyInput */,
 			);
 		};
 /* End PBXProject section */
@@ -376,6 +482,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B17E0000000000000000001B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B17E0000000000000000008C /* Status.png in Resources */,
+				B17E0000000000000000008D /* Status@2x.png in Resources */,
+				B17E0000000000000000008E /* Icon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -392,6 +508,7 @@
 				2371AAEF22FA85B200CA1B57 /* OpenKey.mm in Sources */,
 				23E2E49D2314FD3A006CCC3E /* Macro.cpp in Sources */,
 				233C4A70231F937900DD7052 /* ConvertTool.cpp in Sources */,
+				B17E00000000000000000014 /* InputSources.m in Sources */,
 				232EDA5921F1B33E0085D362 /* AppDelegate.m in Sources */,
 				A5C0FFEE2A00000000000004 /* SettingsModel.swift in Sources */,
 				A5C0FFEE2A00000000000006 /* SettingsView.swift in Sources */,
@@ -403,6 +520,7 @@
 				A5C0FFEE2A00000000000014 /* AppsModel.swift in Sources */,
 				A5C0FFEE2A00000000000023 /* Logging.m in Sources */,
 				A5C0FFEE2A00000000000025 /* DiagnosticsWindow.swift in Sources */,
+				A5C0FFEE2A00000000000041 /* StatusIcon.swift in Sources */,
 				A5C0FFEE2A00000000000027 /* MacroFile.swift in Sources */,
 				A5C0FFEE2A00000000000029 /* MacroSync.swift in Sources */,
 				A5C0FFEE2A0000000000002B /* SecureInputState.swift in Sources */,
@@ -411,6 +529,22 @@
 				A5C0FFEE2A00000000000035 /* VietnameseLunarCalendar.swift in Sources */,
 				A5C0FFEE2A00000000000033 /* QuickTools.swift in Sources */,
 				A5C0FFEE2A00000000000031 /* TypingToolsModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17E00000000000000000019 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B17E00000000000000000064 /* Composer.mm in Sources */,
+				B17E00000000000000000065 /* EngineGlobals.cpp in Sources */,
+				B17E00000000000000000066 /* InputController.mm in Sources */,
+				B17E00000000000000000067 /* main.m in Sources */,
+				B17E00000000000000000068 /* Engine.cpp in Sources */,
+				B17E00000000000000000069 /* Vietnamese.cpp in Sources */,
+				B17E0000000000000000006A /* Macro.cpp in Sources */,
+				B17E0000000000000000006B /* ConvertTool.cpp in Sources */,
+				B17E0000000000000000006C /* SmartSwitchKey.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -556,7 +690,7 @@
 				CODE_SIGN_IDENTITY = "Mac Developer";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 75;
 				DEVELOPMENT_TEAM = 8S7348QV8Q;
 				HEADER_SEARCH_PATHS = "";
 				INFOPLIST_FILE = ModernKey/Info.plist;
@@ -581,7 +715,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 50;
+				CURRENT_PROJECT_VERSION = 75;
 				DEVELOPMENT_TEAM = 8S7348QV8Q;
 				HEADER_SEARCH_PATHS = "";
 				INFOPLIST_FILE = ModernKey/Info.plist;
@@ -596,6 +730,44 @@
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_OBJC_BRIDGING_HEADER = "ModernKey/OpenKey-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B17E00000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 75;
+				DEVELOPMENT_TEAM = 8S7348QV8Q;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../engine";
+				INFOPLIST_FILE = InputMethod/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hkvn.inputmethod.ViKey;
+				PRODUCT_NAME = ViKeyInput;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		B17E00000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 75;
+				DEVELOPMENT_TEAM = 8S7348QV8Q;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../engine";
+				INFOPLIST_FILE = InputMethod/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hkvn.inputmethod.ViKey;
+				PRODUCT_NAME = ViKeyInput;
+				SKIP_INSTALL = YES;
 			};
 			name = Release;
 		};
@@ -616,6 +788,15 @@
 			buildConfigurations = (
 				232EDA6921F1B33F0085D362 /* Debug */,
 				232EDA6A21F1B33F0085D362 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B17E00000000000000000007 /* Build configuration list for PBXNativeTarget "ViKeyInput" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B17E00000000000000000008 /* Debug */,
+				B17E00000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -27,12 +27,42 @@ struct SettingsModelTests {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         MacroFunctions.installResolver()
+        testStatusIcons()
 
         //same start state as the engine
         defaults.set(1, forKey: "Spelling")
         vCheckSpelling = 1
         vSwitchKeyStatus = 0
         let model = SettingsModel(defaults: defaults)
+
+        check("automatic switching is opt-in", !model[.autoSwitchSecureInput])
+        let initialLanguage = model.language
+        let initialShortcut = model.mechanismKey
+        model.binding(.autoSwitchSecureInput).wrappedValue = true
+        let reloaded = SettingsModel(defaults: defaults)
+        check("automatic switching survives reload", reloaded[.autoSwitchSecureInput])
+        check("does not change language or shortcut", reloaded.language == initialLanguage && reloaded.mechanismKey == initialShortcut)
+        model.binding(.autoSwitchSecureInput).wrappedValue = false
+        check("automatic switching can be disabled", !defaults.bool(forKey: "AutoSwitchSecureInput"))
+        testAutomaticInputSwitch()
+
+        let mechanism = MechanismShortcut(defaults: defaults)
+        check("default mechanism shortcut is Control Option I", mechanism.registration == 0x69000322 && mechanism.title == "⌃⌥I")
+        model.mechanismKeyBinding.wrappedValue = 0x76000309
+        check("conflict with Vietnamese shortcut is rejected", MechanismShortcut(defaults: defaults).registration == 0 && model.mechanismWarning != nil)
+        model.mechanismKeyBinding.wrappedValue = 0x7a000206
+        check("conflict with default language switch", MechanismShortcut(defaults: defaults).warning != nil)
+        model.mechanismKeyBinding.wrappedValue = 0x69000822
+        check("shift and letters alone cannot hijack typing", MechanismShortcut(defaults: defaults).registration == 0)
+        model.mechanismKeyBinding.wrappedValue = Int32(bitPattern: 0xFE0003FE)
+        check("Delete disables the mechanism shortcut", MechanismShortcut(defaults: defaults).registration == 0 && model.mechanismWarning == nil)
+        model.mechanismKeyBinding.wrappedValue = 0x69000522
+        model.reload()
+        check("custom mechanism shortcut persists independently", model.mechanismKey == 0x69000522 && vSwitchKeyStatus == 0)
+        defaults.set(0x69000522, forKey: "convertToolHotKey")
+        check("conflict with conversion shortcut is rejected", MechanismShortcut(defaults: defaults).registration == 0)
+        defaults.removeObject(forKey: "convertToolHotKey")
+        defaults.removeObject(forKey: MechanismShortcut.key)
 
         //hotkey, see Engine.h: low byte key code, 0x100 control, 0x200 option, 0x400 command, 0x800 shift, 0x8000 beep, high byte character
         model.switchKeyBinding(.option).wrappedValue = true
@@ -346,6 +376,57 @@ struct SettingsModelTests {
         check("deleted samples are not reinstalled on next launch", !VKMacroStore.hasMacro(";al"))
         if let oldVersion = oldVersion { UserDefaults.standard.set(oldVersion, forKey: "UnifiedMacroTemplatesVersion") }
         else { UserDefaults.standard.removeObject(forKey: "UnifiedMacroTemplatesVersion") }
+    }
+
+    static func testAutomaticInputSwitch() {
+        let policy = AutomaticInputSwitch()
+        func needs(_ secure: Bool, imk: Bool, at now: Double) -> Bool {
+            policy.shouldSwitch(secure: secure, usingIMK: imk, at: now)
+        }
+        check("ignore a short secure pulse", !needs(true, imk: false, at: 0) && !needs(false, imk: false, at: 0.1))
+        check("do nothing on the correct layout", !needs(false, imk: false, at: 3))
+        check("wait for sustained Secure Input", !needs(true, imk: false, at: 4) && needs(true, imk: false, at: 4.3))
+        policy.didSelect(secure: true, manually: false)
+        check("do not repeat a handled switch", !needs(true, imk: true, at: 5))
+        check("bridge brief gaps between commands", !needs(false, imk: true, at: 6)
+              && !needs(false, imk: true, at: 7.9) && !needs(true, imk: true, at: 7.95))
+        check("restore Event Tap on a stable off transition", !needs(false, imk: true, at: 10)
+              && needs(false, imk: true, at: 12.1))
+        policy.didSelect(secure: false, manually: true)
+        check("manual IMK selection while off is respected", !needs(false, imk: true, at: 16))
+        check("already in IMK when the next command starts", !needs(true, imk: true, at: 17) && !needs(true, imk: true, at: 18))
+        policy.didSelect(secure: true, manually: true)
+        policy.frontApplicationChanged()
+        check("manual Event Tap survives a change of app", !needs(true, imk: false, at: 20))
+        check("manual override survives a short gap", !needs(false, imk: false, at: 20.1)
+              && !needs(true, imk: false, at: 20.5) && !needs(true, imk: false, at: 21))
+        check("resume after a stable transition", !needs(false, imk: false, at: 22) && !needs(false, imk: false, at: 25)
+              && !needs(true, imk: false, at: 26) && needs(true, imk: false, at: 26.3))
+        check("protected fields defer another probe", !needs(true, imk: false, at: 26.5) && needs(true, imk: false, at: 27.5))
+        policy.selectionFailed(at: 27.5)
+        check("retry after a temporary refusal", !needs(true, imk: false, at: 28) && needs(true, imk: false, at: 29))
+        policy.selectionFailed(at: 29)
+        check("back off after another refusal", !needs(true, imk: false, at: 30) && needs(true, imk: false, at: 31.5))
+        policy.selectionFailed(at: 31.5)
+        check("no endless retries", !needs(true, imk: false, at: 65))
+        policy.frontApplicationChanged()
+        check("a different app can accept IMK after a refusal", !needs(true, imk: false, at: 66) && needs(true, imk: false, at: 66.3))
+        policy.didSelect(secure: true, manually: false)
+        policy.frontApplicationChanged()
+        check("recheck if the next app forced ABC", !needs(true, imk: true, at: 67) && needs(true, imk: false, at: 67.3))
+        policy.didSelect(secure: true, manually: false)
+        check("recheck ABC on a new command even after a brief gap", !needs(false, imk: false, at: 68)
+              && !needs(true, imk: false, at: 69) && needs(true, imk: false, at: 69.3))
+        let startupOn = AutomaticInputSwitch()
+        check("starting while secure selects IMK", !startupOn.shouldSwitch(secure: true, usingIMK: false, at: 0)
+              && startupOn.shouldSwitch(secure: true, usingIMK: false, at: 0.3))
+        let startup = AutomaticInputSwitch()
+        check("startup observes existing IMK and restores the layout", !startup.shouldSwitch(secure: false, usingIMK: true, at: 0)
+              && startup.shouldSwitch(secure: false, usingIMK: true, at: 2.2))
+        let override = AutomaticInputSwitch()
+        _ = override.shouldSwitch(secure: true, usingIMK: false, at: 0)
+        override.didSelect(secure: true, manually: true)
+        check("a shortcut can cancel a pending switch", !override.shouldSwitch(secure: true, usingIMK: false, at: 0.5))
     }
 
     static func testSecureInputObservation() {

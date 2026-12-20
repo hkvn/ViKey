@@ -23,6 +23,7 @@ enum Option: String, CaseIterable {
     case upperCaseFirstChar = "UpperCaseFirstChar"
     case tempOffOpenKey = "vTempOffOpenKey"
     case switchWithFn = "SwitchWithFn"
+    case autoSwitchSecureInput = "AutoSwitchSecureInput"
     case smartSwitchKey = "UseSmartSwitchKey"
     case rememberCode = "vRememberCode"
     case otherLanguage = "vOtherLanguage"
@@ -70,7 +71,7 @@ enum Option: String, CaseIterable {
         case .quickStartConsonant: vQuickStartConsonant = value
         case .quickEndConsonant: vQuickEndConsonant = value
         case .runOnStartup: appDelegate?.setRunOnStartup(on)
-        case .showUIOnStartup, .checkUpdateOnStartup: break
+        case .showUIOnStartup, .checkUpdateOnStartup, .autoSwitchSecureInput: break
         case .grayIcon: appDelegate?.setGrayIcon(on)
         case .showIconOnDock:
             vShowIconOnDock = value
@@ -122,6 +123,40 @@ enum HotKey {
         guard let scalar = UnicodeScalar(character) else { return "?" }
         return String(Character(scalar)).uppercased()
     }
+}
+
+/// A system shortcut needs a real key with Control, Option or Command.
+@objc final class MechanismShortcut: NSObject {
+    static let key = "MechanismHotKey"
+    static let initial = HotKey.with(keyCode: UInt16(kVK_ANSI_I), character: 105, in: 0x300)
+    @objc let status: Int32
+    @objc let warning: String?
+    @objc let title: String
+
+    @objc static func current() -> MechanismShortcut { MechanismShortcut(defaults: .standard) }
+
+    init(defaults: UserDefaults) {
+        let value = (defaults.object(forKey: Self.key) as? NSNumber)?.int32Value ?? Self.initial
+        status = value
+        let modifiers: [(SwitchKeyFlag, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        let symbols = modifiers.filter { value & $0.0.rawValue != 0 }.map { $0.1 }.joined()
+        title = symbols + HotKey.title(of: value)
+        let language = defaults.integer(forKey: "SwitchKeyStatus")
+        let used: [(String, Int32)] = [
+            ("Chuyển Việt / English", language == 0 ? 0x7A000206 : Int32(truncatingIfNeeded: language)),
+            ("Chuyển mã", Int32(truncatingIfNeeded: defaults.integer(forKey: "convertToolHotKey")))
+        ] + AssistShortcut.allCases.map { ($0.title, $0.value(in: defaults)) }
+        if value & 0xff == Int32(HotKey.noKey) {
+            warning = nil //Delete disables the shortcut
+        } else if value & 0x700 == 0 || value & 0xff >= 128 {
+            warning = "Chọn thêm ⌃, ⌥ hoặc ⌘ để dùng phím tắt toàn hệ thống."
+        } else if let conflict = used.first(where: { $0.1 & 0xfff == value & 0xfff }) {
+            warning = "Trùng phím tắt “\(conflict.0)”. Hãy chọn tổ hợp khác."
+        } else {
+            warning = nil
+        }
+    }
+    @objc var registration: Int32 { warning == nil && status & 0xff != Int32(HotKey.noKey) ? status : 0 }
 }
 
 /// The system's standalone Fn action. A missing preference is not proof that Fn is free.
@@ -208,6 +243,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var inputType = 0
     @Published private(set) var codeTable = 0
     @Published private(set) var switchKeyStatus: Int32 = 0
+    @Published private(set) var mechanismKey = MechanismShortcut.initial
+    @Published private(set) var usingIMK = false
+    @Published private(set) var mechanismWarning: String?
     @Published private(set) var fnSystemAction: FnSystemAction = .unknown
     @Published var fnConflictAlert: FnSystemAction?
 
@@ -253,6 +291,10 @@ final class SettingsModel: ObservableObject {
         inputType = defaults.integer(forKey: "InputType")
         codeTable = defaults.integer(forKey: "CodeTable")
         switchKeyStatus = vSwitchKeyStatus
+        usingIMK = appDelegate?.usingIMK ?? false
+        let shortcut = MechanismShortcut(defaults: defaults)
+        mechanismKey = shortcut.status
+        mechanismWarning = shortcut.warning ?? appDelegate?.mechanismShortcutWarning
         refreshFnSystemAction()
     }
 
@@ -311,6 +353,14 @@ final class SettingsModel: ObservableObject {
         Binding(get: { self.codeTable }, set: { value in
             guard value != self.codeTable else { return }
             appDelegate?.onCodeTableChanged(Int32(value))
+        })
+    }
+
+    var mechanismKeyBinding: Binding<Int32> {
+        Binding(get: { self.mechanismKey }, set: { value in
+            self.defaults.set(Int(value), forKey: MechanismShortcut.key)
+            self.mechanismKey = value
+            self.mechanismWarning = MechanismShortcut(defaults: self.defaults).warning
         })
     }
 

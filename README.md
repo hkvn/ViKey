@@ -6,7 +6,7 @@
 ### [Tải bản mới nhất](https://github.com/hkvn/ViKey/releases/latest)
 
 **Bộ gõ Tiếng Việt nguồn mở cho macOS**, phát triển tiếp từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên.
-ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ gõ mặc định của macOS. Hoàn toàn miễn phí và là nguồn mở theo giấy phép GPL-3.0.
+ViKey có hai cơ chế nhập dùng chung bộ xử lý tiếng Việt. **Event Tap** dùng `Backspace` để đặt dấu mà không gạch chân. **IMK** dùng InputMethodKit của macOS để soạn văn bản khi Secure Input chặn Event Tap. Hoàn toàn miễn phí và là nguồn mở theo giấy phép GPL-3.0.
 
 > **Lưu ý:** khi dùng ViKey, hãy tắt hẳn bộ gõ khác (kể cả OpenKey), vì hai bộ gõ chạy cùng lúc sẽ gõ sai.
 
@@ -18,7 +18,7 @@ ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ g
 ## Điểm mới so với OpenKey
 - Cửa sổ cài đặt mới theo phong cách System Settings của macOS, hỗ trợ giao diện sáng / tối.
 - Tuỳ chọn nhấn riêng **Fn / 🌐** để chuyển Việt–Anh trong *Cài đặt → Bộ gõ → Phím tắt*. Đặt **Press Fn / 🌐 key to → Do Nothing** trong cài đặt Bàn phím của macOS trước khi bật; các tổ hợp Fn với phím khác vẫn hoạt động.
-- Báo cho bạn biết khi một ứng dụng bật **Secure Input** làm bộ gõ không gõ được, và cách khắc phục.
+- Bật **Tự chuyển theo Secure Input** để ViKey tự chọn IMK khi Terminal bật Secure Input và trở về Event Tap khi tắt. Dùng **⌃⌥I** để chuyển thủ công. Đổi phím tại *Cài đặt → Bộ gõ → Cơ chế nhập*.
 - Kiểm tra bản mới qua GitHub Releases của ViKey.
 - Khởi động cùng macOS hoạt động trở lại (dùng SMAppService, không cần ứng dụng phụ).
 - Tự chép cài đặt (gõ tắt, phím tắt, tuỳ chọn) từ OpenKey ở lần chạy đầu.
@@ -91,10 +91,27 @@ ViKey kiểm tra bản mới mỗi khi khởi động (tắt được trong *Cà
 
 Danh sách các phiên bản: [Releases](https://github.com/hkvn/ViKey/releases) · [Changelog của OpenKey](https://github.com/tuyenvm/OpenKey/blob/master/CHANGELOG.md)
 
+## Gõ khi Terminal bật Secure Input
+
+Trên thanh menu, chữ lớn **V** hoặc **E** cho biết bạn đang gõ tiếng Việt hay tiếng Anh. Chữ nhỏ ở góc dưới bên phải cho biết cơ chế đang dùng, **i** là IMK và **e** là Event Tap. Khi Secure Input chặn Event Tap, ổ khoá thay cho chữ lớn.
+
+Bật **Tự chuyển theo Secure Input** trong menu ViKey hoặc *Cài đặt → Bộ gõ → Cơ chế nhập*. Tuỳ chọn này mặc định tắt.
+
+- Khi Secure Input bật, ViKey chuyển từ bố cục hỗ trợ ASCII như ABC sang **IMK** trong vài phần mười giây. ViKey giữ nguyên bộ gõ khác nếu bạn đang dùng bộ gõ đó.
+- Khi Secure Input tắt liên tục khoảng 2 giây và bạn đã ngừng gõ, ViKey trở về **Event Tap** và khôi phục bố cục trước đó nếu còn khả dụng. Khoảng chờ này giữ IMK hoạt động giữa các lệnh Terminal chạy liên tiếp.
+- Nhấn **Control + Option + I** hoặc dùng menu ViKey để chuyển thủ công. Lựa chọn này được giữ đến khi Secure Input đổi trạng thái ổn định lần tiếp theo.
+
+Lần đầu chuyển sang IMK, ViKey cài nguồn nhập `~/Library/Input Methods/ViKeyInput.app` và có thể tự mở lại một lần. Trong ô văn bản thường, khi thấy **IMK · Tiếng Việt**, bạn có thể gõ như bình thường. Terminal, iTerm2 và Ghostty gạch chân từ đang gõ cho đến khi kết thúc từ. ViKey giữ nguyên Secure Input và tôn trọng giới hạn của ô mật khẩu.
+
+Phím chuyển cơ chế độc lập với phím chuyển Việt / Anh. Nếu thấy **IMK · English**, dùng **⌃⌥V** (mặc định) để bật tiếng Việt và kiểm tra danh sách ứng dụng luôn gõ English. IMK dùng chung kiểu gõ, bảng mã và gõ tắt cơ bản. Các công cụ như gõ lại từ, từ điển giữ nguyên và macro có tham số vẫn cần Event Tap.
+
+Để gỡ nguồn nhập, tắt **Tự chuyển theo Secure Input**, chuyển về Event Tap, xoá ViKey khỏi *Cài đặt hệ thống → Bàn phím → Nguồn nhập*, rồi chuyển `~/Library/Input Methods/ViKeyInput.app` vào Thùng rác.
+
 ## Không gõ được tiếng Việt?
 Mở menu ViKey → **Chẩn đoán…**: cửa sổ này cho biết quyền Accessibility, Secure Input, ứng dụng đang nhận phím, bộ gõ khác đang chạy,... Bấm **Sao chép báo cáo** để gửi kèm khi báo lỗi (báo cáo không chứa nội dung bạn gõ).
 
-- **Biểu tượng ổ khoá trên thanh menu:** một ứng dụng đang bật Secure Input (ô mật khẩu, "Secure Keyboard Entry" của Terminal / iTerm / Ghostty, trình quản lý mật khẩu,...). Bấm vào biểu tượng ViKey để xem cách khắc phục, hoặc mở **Chẩn đoán…** để xem tên và PID **macOS báo — chưa xác minh**, thời điểm ViKey phát hiện và ứng dụng phía trước khi phát hiện lần đầu. Mốc này được giữ nguyên khi bạn chuyển ứng dụng, đến khi Secure Input tắt. Nếu ViKey khởi động khi Secure Input đã bật, đây chỉ là thời điểm ViKey bắt đầu quan sát. macOS có thể báo ứng dụng phía trước thay vì ứng dụng thực sự bật Secure Input; các tên này chỉ là đầu mối, kể cả `loginwindow`. Bấm **Mở [ứng dụng]** để kiểm tra, tắt Secure Keyboard Entry hoặc đóng ô mật khẩu, rồi xem Secure Input có chuyển sang **Tắt** không để xác nhận. Nếu dùng Ghostty: thêm `macos-auto-secure-input = false` vào file cấu hình của Ghostty, vì Ghostty tự bật Secure Input khi đoán là bạn gõ mật khẩu và hay đoán sai.
+- Khi thấy **ổ khoá trên thanh menu**, thử **⌃⌥I** trong ô văn bản thường. Nếu phím tắt bị trùng, chuyển từ menu ViKey và chọn tổ hợp khác trong *Cài đặt → Bộ gõ → Cơ chế nhập*.
+- **Chẩn đoán…** hiển thị cơ chế đang dùng, thời điểm ViKey phát hiện Secure Input và ứng dụng đang ở phía trước khi phát hiện. Tên và PID do macOS báo chỉ là đầu mối vì đôi khi macOS trả về ứng dụng đang ở phía trước.
 - **Mất quyền Accessibility:** vào *System Settings → Privacy & Security → Accessibility*, xoá `ViKey` bằng nút "−", rồi mở lại ViKey để cấp quyền.
 - **Bộ gõ khác đang chạy:** tắt các bộ gõ tiếng Việt khác.
 

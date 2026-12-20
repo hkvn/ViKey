@@ -13,6 +13,7 @@
 #include <mach/mach_time.h>
 #import "Engine.h"
 #import "AppDelegate.h"
+#import "../InputMethod/Shared.h"
 #import "OpenKeyManager.h"
 #import "EngineBridge.h"
 #import "Logging.h"
@@ -169,6 +170,8 @@ extern "C" {
     
     //see UpdateInputSourceLanguage()
     bool _isEnglishInputSource = true;
+    bool _usingIMK = false;
+    void RequestNewSession();
     NSString* _inputSource = @"";
     CFDataRef _keyboardLayout = NULL; //'uchr' data of the keyboard layout, see ConvertEventToKeyboadLayoutCompatKeyCode()
     UInt32 _keyboardType = 0;
@@ -213,15 +216,28 @@ extern "C" {
             CFRelease(layout);
         }
         
-        ENGINE_LOCK;
-        if (![inputSource isEqualToString:_inputSource])
-            VKLog(@"keyboard", @"input source: %@", inputSource);
-        _isEnglishInputSource = isEnglish;
-        _inputSource = inputSource;
-        if (_keyboardLayout != NULL)
-            CFRelease(_keyboardLayout);
-        _keyboardLayout = keyboardLayout;
-        _keyboardType = LMGetKbdType();
+        bool usingIMK = [inputSource isEqualToString:VK_IMK_ID];
+        bool changed;
+        {
+            ENGINE_LOCK;
+            changed = ![inputSource isEqualToString:_inputSource];
+            if (changed) {
+                VKLog(@"keyboard", @"input source: %@", inputSource);
+                RequestNewSession();
+                ResetFnSwitch();
+                _lastFlag = 0;
+                _hasJustUsedHotKey = false;
+                _syncKey.clear();
+            }
+            _usingIMK = usingIMK;
+            _isEnglishInputSource = isEnglish;
+            _inputSource = inputSource;
+            if (_keyboardLayout != NULL)
+                CFRelease(_keyboardLayout);
+            _keyboardLayout = keyboardLayout;
+            _keyboardType = LMGetKbdType();
+        }
+        if (changed) [appDelegate inputSourceChanged:usingIMK];
     }
     
     static void OnInputSourceChanged(CFNotificationCenterRef center, void *observer, CFNotificationName name,
@@ -1244,6 +1260,8 @@ extern "C" {
         //the time includes waiting for the lock: it is how long the key waits
         uint64_t start = mach_absolute_time();
         ENGINE_LOCK;
+        //IMK owns the entire key stream, including language shortcuts. Never process a key twice.
+        if (_usingIMK) return event;
         CGEventRef result = HandleEvent(proxy, type, event);
         uint64_t time = mach_absolute_time() - start;
         _eventCount++;
