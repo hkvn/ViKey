@@ -18,6 +18,9 @@ AppDelegate* appDelegate = nil;
 void SetCheckSpelling(int on) { vCheckSpelling = on; }
 void saveSmartSwitchKeyData(void) {}
 void ReloadExcludedApps(void) {}
+void ReloadTypingTools(void) {}
+void RequestNewSession(void) {}
+BOOL InsertAssistText(NSString* text, int pid) { return NO; }
 
 @implementation AppDelegate
 -(void)setRunOnStartup:(BOOL)val {}
@@ -27,6 +30,7 @@ void ReloadExcludedApps(void) {}
 -(void)onInputTypeSelectedIndex:(int)index {}
 -(void)onCodeTableChanged:(int)index {}
 -(void)onMacroSelected {}
+-(void)onReconvertSelected {}
 -(void)onDiagnosticsSelected {}
 -(void)loadDefaultConfig {}
 -(void)setQuickConvertString {}

@@ -8,12 +8,67 @@
 #import "EngineBridge.h"
 #import "AppDelegate.h"
 #include "Engine.h"
+#import <Carbon/Carbon.h>
 
 extern AppDelegate* appDelegate;
 
 //defined in OpenKey.mm
 extern "C" void saveSmartSwitchKeyData(void);
 extern "C" void ReloadExcludedApps(void);
+extern "C" void ReloadTypingTools(void);
+extern "C" BOOL InsertAssistText(NSString* text, int pid);
+extern "C" void RequestNewSession(void);
+
+@implementation VKTypingTools
++(void)reloadSettings { ReloadTypingTools(); }
++(NSString*)reconvert:(NSString*)text inputType:(NSInteger)inputType {
+    return [NSString stringWithUTF8String:convertTypedText(string(text.UTF8String ?: ""), (int)inputType).c_str()] ?: text;
+}
++(BOOL)secureInputEnabled { return IsSecureEventInputEnabled(); }
++(void)resetSession { RequestNewSession(); }
++(BOOL)insertText:(NSString*)text processIdentifier:(int)pid { return InsertAssistText(text, pid); }
+@end
+
+@implementation VKLiteralTracker {
+    NSString* _rawText;
+    NSInteger _renderedCount;
+    BOOL _overflow;
+}
+-(instancetype)init { if (self = [super init]) [self reset]; return self; }
+-(NSString*)rawText { return _rawText; }
+-(NSInteger)renderedCount { return _renderedCount; }
+-(void)reset { _rawText = @""; _renderedCount = 0; _overflow = NO; }
+-(void)record:(NSString*)text removed:(NSInteger)removed inserted:(NSInteger)inserted {
+    if (_overflow) return;
+    if (removed < 0 || inserted < 0 || removed > _renderedCount || _rawText.length + text.length > 128) {
+        [self reset]; _overflow = YES; return;
+    }
+    _rawText = [_rawText stringByAppendingString:text];
+    _renderedCount += inserted - removed;
+    if (_renderedCount > 128) { [self reset]; _overflow = YES; }
+}
+-(BOOL)matchesTerms:(NSArray<NSDictionary*>*)terms app:(NSString*)app recognizeIdentifiers:(BOOL)recognize {
+    if (_overflow || _rawText.length == 0 || _renderedCount == 0) return NO;
+    NSString* word = [_rawText stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@".,!?;:()[]{}\"'"]];
+    for (NSDictionary* term in terms) {
+        if (![term isKindOfClass:NSDictionary.class]) continue;
+        NSString* text = term[@"text"], *scope = term[@"app"];
+        if (![text isKindOfClass:NSString.class] || ![scope isKindOfClass:NSString.class]) continue;
+        if ((scope.length == 0 || [scope isEqualToString:app]) && [text caseInsensitiveCompare:word] == NSOrderedSame) return YES;
+    }
+    if (!recognize) return NO;
+    //Explicit syntax, rather than guessing whether an ordinary Vietnamese syllable is English.
+    static NSRegularExpression* pattern;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        pattern = [NSRegularExpression regularExpressionWithPattern:
+            @"(?:[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}|(?:https?://|www\\.)[^ ]+|[A-Za-z][A-Za-z0-9]*[_/\\\\][A-Za-z0-9_./\\\\-]+|[A-Za-z][A-Za-z0-9-]*[0-9][A-Za-z0-9-]*|[a-z]+[A-Z][A-Za-z0-9]*|[A-Za-z0-9_-]+\\.(?:com|org|net|vn|io|app|dev|swift|js|ts|py|cpp|json|md|txt))"
+            options:0 error:nil];
+    });
+    NSRange match = [pattern rangeOfFirstMatchInString:word options:0 range:NSMakeRange(0, word.length)];
+    return match.location == 0 && match.length == word.length;
+}
+@end
 
 #define EXCLUDED_APPS_KEY @"ExcludedApps"
 
@@ -24,6 +79,13 @@ static NSString* toNSString(const string& str) {
 #pragma mark - Macro
 
 NSNotificationName const VKMacroStoreDidChangeNotification = @"VKMacroStoreDidChange";
+static VKMacroValueResolver _valueResolver;
+static bool ResolveMacroValue(const string& name, const string& argument, string& value) {
+    NSString* resolved = _valueResolver ? _valueResolver(toNSString(name), toNSString(argument)) : nil;
+    if (resolved == nil) return false;
+    value = string(resolved.UTF8String ?: "");
+    return true;
+}
 
 @implementation VKMacro
 -(instancetype)initWithText:(NSString*)text content:(NSString*)content {
@@ -36,6 +98,23 @@ NSNotificationName const VKMacroStoreDidChangeNotification = @"VKMacroStoreDidCh
 @end
 
 @implementation VKMacroStore
++(void)enableTyping {
+    ENGINE_LOCK;
+    vUseMacro = 1; vUseMacroInEnglishMode = 1;
+    [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"UseMacro"];
+    [NSUserDefaults.standardUserDefaults setInteger:1 forKey:@"UseMacroInEnglishMode"];
+}
++(void)setValueResolver:(VKMacroValueResolver)resolver {
+    ENGINE_LOCK;
+    _valueResolver = [resolver copy];
+    macroValueResolver = ResolveMacroValue;
+}
++(NSString*)expand:(NSString*)content argument:(NSString*)argument clipboard:(NSString*)clipboard {
+    string source(content.UTF8String ?: ""), arg(argument.UTF8String ?: ""), clip(clipboard.UTF8String ?: ""), output;
+    ENGINE_LOCK;
+    if (!expandMacroContent(source, output, argument ? &arg : nullptr, clipboard ? &clip : nullptr)) return nil;
+    return [[NSString alloc] initWithBytes:output.data() length:output.size() encoding:NSUTF8StringEncoding];
+}
 +(void)save {
     vector<Byte> macroData;
     {

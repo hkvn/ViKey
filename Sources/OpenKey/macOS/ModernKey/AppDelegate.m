@@ -115,9 +115,9 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     //Secure Input
     NSMenuItem* mnuSecureInput;
     NSMenuItem* mnuSecureInputSeparator;
-    BOOL _secureInputOn;
-    pid_t _secureInputPID;
-    NSDate* _secureInputSince;
+    VKSecureInputState* _secureInputState;
+    NSRunningApplication* _secureInputApplication;
+    NSRunningApplication* _secureInputInitialApplication;
     BOOL _secureInputNotified;
 }
 
@@ -330,6 +330,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     
     [theMenu addItemWithTitle:@"Cài đặt…" action:@selector(onControlPanelSelected) keyEquivalent:@","];
     [theMenu addItemWithTitle:@"Gõ tắt..." action:@selector(onMacroSelected) keyEquivalent:@""];
+    [theMenu addItemWithTitle:@"Sửa chữ đã gõ…" action:@selector(onReconvertSelected) keyEquivalent:@""];
     [theMenu addItemWithTitle:@"Chẩn đoán…" action:@selector(onDiagnosticsSelected) keyEquivalent:@""];
     [theMenu addItemWithTitle:@"Giới thiệu" action:@selector(onAboutSelected) keyEquivalent:@""];
     [theMenu addItem:[NSMenuItem separatorItem]];
@@ -408,6 +409,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     vRememberCode = 1;[[NSUserDefaults standardUserDefaults] setInteger:vRememberCode forKey:@"vRememberCode"];
     vOtherLanguage = 1;[[NSUserDefaults standardUserDefaults] setInteger:vOtherLanguage forKey:@"vOtherLanguage"];
     vTempOffOpenKey = 0;[[NSUserDefaults standardUserDefaults] setInteger:vTempOffOpenKey forKey:@"vTempOffOpenKey"];
+    [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"SwitchWithFn"];
     vShowIconOnDock = 0;[[NSUserDefaults standardUserDefaults] setInteger:vShowIconOnDock forKey:@"vShowIconOnDock"];
     vFixChromiumBrowser = 0;[[NSUserDefaults standardUserDefaults] setInteger:vFixChromiumBrowser forKey:@"vFixChromiumBrowser"];
     vPerformLayoutCompat = 0;[[NSUserDefaults standardUserDefaults] setInteger:vPerformLayoutCompat forKey:@"vPerformLayoutCompat"];
@@ -418,6 +420,8 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     OnTableCodeChange();
     RequestNewSession();
     EngineUnlock();
+
+    [TypingToolsController restoreDefaults];
 
     [self fillData];
     [self setRunOnStartup:YES];
@@ -509,7 +513,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 
 -(void)updateStatusIcon {
     //Secure Input blocks typing: show a lock until it is turned off
-    if (_secureInputOn) {
+    if (_secureInputState.isEnabled) {
         if (@available(macOS 11.0, *)) {
             statusItem.button.image = [NSImage imageWithSystemSymbolName:@"lock.fill" accessibilityDescription:@"Secure Input"];
             statusItem.button.alternateImage = nil;
@@ -615,6 +619,8 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
     [_macroWC show];
 }
 
+-(void)onReconvertSelected { [TypingToolsController showReconversion]; }
+
 -(void) onAboutSelected {
     [[self settingsWindowController] showWithTab:SettingsWindowController.aboutTab];
 }
@@ -630,6 +636,7 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 //While an app turns on Secure Input (password field, Terminal "Secure Keyboard Entry",...),
 //macOS does not send keys to any input method, so OpenKey can not type. Tell the user why.
 -(void)startSecureInputCheck {
+    _secureInputState = [[VKSecureInputState alloc] init];
     if (@available(macOS 10.14, *)) {
         [UNUserNotificationCenter currentNotificationCenter].delegate = self;
     }
@@ -648,14 +655,20 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
         pid = [[session objectForKey:@"kCGSSessionSecureInputPID"] intValue];
     }
 
-    if (on != _secureInputOn) {
-        _secureInputOn = on;
-        _secureInputPID = pid;
-        _secureInputSince = [NSDate date];
+    BOOL wasOn = _secureInputState.isEnabled;
+    NSString* previousReport = _secureInputState.reportedAppDescription;
+    NSRunningApplication* frontApp = [NSWorkspace sharedWorkspace].frontmostApplication;
+    if (on != wasOn)
+        _secureInputInitialApplication = on ? frontApp : nil;
+    _secureInputApplication = pid > 0 ? [NSRunningApplication runningApplicationWithProcessIdentifier:pid] : nil;
+    [_secureInputState observeEnabled:on reportedPID:pid reportedName:[self processName:pid]
+                            frontPID:frontApp.processIdentifier frontName:frontApp.localizedName at:[NSDate date]];
+
+    if (on != wasOn) {
         _secureInputNotified = NO;
         if (on)
-            VKLog(@"secure-input", @"on (macOS names %@, pid %d; front app %@)", [self processName:pid] ?: @"?", pid,
-                  [NSWorkspace sharedWorkspace].frontmostApplication.localizedName ?: @"?");
+            VKLog(@"secure-input", @"on (macOS reports %@; unverified; first observed with %@)",
+                  _secureInputState.reportedAppDescription, _secureInputState.initialAppDescription);
         else
             VKLog(@"secure-input", @"off");
         [self updateSecureInputMenu];
@@ -666,15 +679,14 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
                 [[UNUserNotificationCenter currentNotificationCenter] removeDeliveredNotificationsWithIdentifiers:@[SECURE_INPUT_NOTIFICATION]];
             }
         }
-    } else if (on && pid != _secureInputPID) {
-        //the user switched apps: macOS names the new front app, Secure Input is still on
-        _secureInputPID = pid;
+    } else if (on && ![previousReport isEqualToString:_secureInputState.reportedAppDescription]) {
+        //The reported PID may follow focus. Keep the first observation and notification timer intact.
         [self updateSecureInputMenu];
     }
 
     //notify only in Vietnamese mode: in English mode typing still works
     if (on && !_secureInputNotified && vLanguage == 1 &&
-        -[_secureInputSince timeIntervalSinceNow] >= SECURE_INPUT_NOTIFY_DELAY) {
+        -[_secureInputState.detectedAt timeIntervalSinceNow] >= SECURE_INPUT_NOTIFY_DELAY) {
         _secureInputNotified = YES;
         [self notifySecureInput];
     }
@@ -682,10 +694,30 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 
 //nil when Secure Input is off
 -(NSString*)secureInputStatus {
-    if (!_secureInputOn)
+    return _secureInputState.isEnabled ? _secureInputState.reportedAppDescription : nil;
+}
+
+-(NSString*)secureInputDetectionTime {
+    return _secureInputState.isEnabled ? _secureInputState.detectionTimeDescription : nil;
+}
+
+-(NSString*)secureInputInitialApp {
+    return _secureInputState.isEnabled ? _secureInputState.initialAppDescription : nil;
+}
+
+-(NSRunningApplication*)secureInputReportedApplication {
+    return [self openableSecureInputApplication:_secureInputApplication];
+}
+
+-(NSRunningApplication*)secureInputInitialApplication {
+    return [self openableSecureInputApplication:_secureInputInitialApplication];
+}
+
+-(NSRunningApplication*)openableSecureInputApplication:(NSRunningApplication*)app {
+    if (!_secureInputState.isEnabled || app == nil || app.terminated ||
+        app.processIdentifier == getpid() || app.activationPolicy != NSApplicationActivationPolicyRegular)
         return nil;
-    NSString* appName = [self secureInputAppName];
-    return appName ? [NSString stringWithFormat:@"có thể do %@ (pid %d)", appName, _secureInputPID] : @"không rõ ứng dụng nào";
+    return app;
 }
 
 -(NSString*)processName:(pid_t)pid {
@@ -702,67 +734,62 @@ static BOOL startedBefore(const struct proc_bsdinfo* a, const struct proc_bsdinf
 }
 
 -(void)updateSecureInputMenu {
-    NSString* appName = [self secureInputAppName];
-    mnuSecureInput.title = appName ? [NSString stringWithFormat:@"Không gõ được: Secure Input đang bật (có thể do %@)", appName]
-                                   : @"Không gõ được: Secure Input đang bật";
-    mnuSecureInput.hidden = !_secureInputOn;
-    mnuSecureInputSeparator.hidden = !_secureInputOn;
-    statusItem.button.toolTip = _secureInputOn ? mnuSecureInput.title : nil;
-}
-
-//macOS does not tell which app turned Secure Input on: it names the app in front, and the name follows the front app
-//while Secure Input stays on. Only a name which is not the front app tells something, such as loginwindow after
-//the screen was locked. nil if unknown, or if it is ViKey, which never turns Secure Input on
--(NSString*)secureInputAppName {
-    if (_secureInputPID <= 0 || _secureInputPID == getpid() ||
-        _secureInputPID == [NSWorkspace sharedWorkspace].frontmostApplication.processIdentifier)
-        return nil;
-    return [self processName:_secureInputPID];
+    mnuSecureInput.title = @"Không gõ được: Secure Input đang bật…";
+    mnuSecureInput.hidden = !_secureInputState.isEnabled;
+    mnuSecureInputSeparator.hidden = !_secureInputState.isEnabled;
+    NSString* details = _secureInputState.isEnabled ? _secureInputState.detailsDescription : nil;
+    mnuSecureInput.toolTip = details;
+    statusItem.button.toolTip = details ? [NSString stringWithFormat:@"Secure Input đang bật\n%@", details] : nil;
 }
 
 -(void)notifySecureInput {
     if (@available(macOS 10.14, *)) {
-        NSString* appName = [self secureInputAppName];
+        NSDate* detectedAt = _secureInputState.detectedAt;
         UNUserNotificationCenter* center = [UNUserNotificationCenter currentNotificationCenter];
         [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError* error) {
-            if (!granted)
-                return;
-            UNMutableNotificationContent* content = [[UNMutableNotificationContent alloc] init];
-            content.title = @"ViKey không gõ được tiếng Việt";
-            content.body = appName ? [NSString stringWithFormat:@"Secure Input đang bật (có thể do %@). Bấm để xem cách khắc phục.", appName]
-                                   : @"Secure Input đang bật. Bấm để xem cách khắc phục.";
-            UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:SECURE_INPUT_NOTIFICATION content:content trigger:nil];
-            [center addNotificationRequest:request withCompletionHandler:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                //Authorization can return after Secure Input is off or another observation has started.
+                if (!granted || ![detectedAt isEqualToDate:self->_secureInputState.detectedAt])
+                    return;
+                UNMutableNotificationContent* content = [[UNMutableNotificationContent alloc] init];
+                content.title = @"ViKey không gõ được tiếng Việt";
+                content.body = [NSString stringWithFormat:@"Secure Input đang bật. macOS báo: %@. Bấm để xem cách khắc phục.",
+                                self->_secureInputState.reportedAppDescription];
+                UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:SECURE_INPUT_NOTIFICATION content:content trigger:nil];
+                [center addNotificationRequest:request withCompletionHandler:nil];
+            });
         }];
     }
 }
 
 -(void)onSecureInputSelected {
-    if (!_secureInputOn)
+    [self checkSecureInput];
+    if (!_secureInputState.isEnabled)
         return;
-    NSString* appName = [self secureInputAppName];
-    NSRunningApplication* app = appName != nil ? [NSRunningApplication runningApplicationWithProcessIdentifier:_secureInputPID] : nil;
+    //Capture the app before showing the alert: macOS may report ViKey once the alert has focus.
+    NSRunningApplication* app = [self secureInputReportedApplication] ?: [self secureInputInitialApplication];
 
     NSAlert *alert = [[NSAlert alloc] init];
-    [alert setMessageText:appName ? [NSString stringWithFormat:@"Secure Input đang bật (có thể do %@)", appName] : @"Secure Input đang bật"];
-    [alert setInformativeText:@"Khi Secure Input bật, macOS không gửi phím cho bộ gõ, nên ViKey tạm thời không gõ được tiếng Việt. "
-                              @"Đây là tính năng bảo mật của macOS, thường bật khi bạn nhập mật khẩu.\n\n"
-                              @"macOS không cho biết ứng dụng nào đã bật Secure Input, nó có thể là một ứng dụng chạy nền. "
-                              @"Thường gặp:\n"
-                              @"• Một ô mật khẩu đang mở: rời khỏi ô đó, hoặc đóng cửa sổ.\n"
-                              @"• Terminal, iTerm, Ghostty: tắt \"Secure Keyboard Entry\" trong menu của ứng dụng.\n"
-                              @"• Ghostty tự bật Secure Input khi đoán là bạn gõ mật khẩu, và hay đoán sai. Thêm dòng "
-                              @"\"macos-auto-secure-input = false\" vào file cấu hình của Ghostty rồi nạp lại (⌘⇧,).\n"
-                              @"• Trình quản lý mật khẩu (1Password, Bitwarden,…): đóng cửa sổ của nó.\n"
-                              @"• loginwindow, hoặc vẫn bị: khoá màn hình rồi mở khoá lại."];
+    [alert setMessageText:@"Secure Input đang bật"];
+    NSString* explanation = @"Tên macOS báo có thể chỉ là ứng dụng phía trước, không phải ứng dụng đã bật Secure Input. "
+                            @"Ứng dụng khi phát hiện cũng chỉ là đầu mối để kiểm tra.\n\n"
+                            @"Secure Input bảo vệ việc nhập mật khẩu và chặn phím gửi tới ViKey. Cách kiểm tra:\n"
+                            @"• Rời khỏi ô mật khẩu hoặc đóng cửa sổ đó.\n"
+                            @"• Terminal, iTerm, Ghostty: tắt \"Secure Keyboard Entry\" trong menu của ứng dụng.\n"
+                            @"• Ghostty tự bật khi đoán là bạn gõ mật khẩu. Có thể thêm "
+                            @"\"macos-auto-secure-input = false\" vào cấu hình rồi nạp lại (⌘⇧,).\n"
+                            @"• Trình quản lý mật khẩu (1Password, Bitwarden,…): đóng cửa sổ của nó.\n"
+                            @"• loginwindow, hoặc vẫn bị: khoá màn hình rồi mở khoá lại.\n\n"
+                            @"Sau mỗi bước, xem Secure Input có chuyển sang Tắt không để xác nhận nguyên nhân.";
+    [alert setInformativeText:[NSString stringWithFormat:@"%@\n\n%@", _secureInputState.detailsDescription, explanation]];
     [alert addButtonWithTitle:@"OK"];
-    BOOL canOpenApp = app != nil && app.activationPolicy == NSApplicationActivationPolicyRegular;
+    BOOL canOpenApp = app != nil;
     if (canOpenApp)
-        [alert addButtonWithTitle:[NSString stringWithFormat:@"Mở %@", appName]];
+        [alert addButtonWithTitle:[NSString stringWithFormat:@"Mở %@", app.localizedName ?: @"ứng dụng macOS báo"]];
 
     [alert.window makeKeyAndOrderFront:nil];
     [alert.window setLevel:NSStatusWindowLevel];
-    if ([alert runModal] == NSAlertSecondButtonReturn && canOpenApp)
+    if ([alert runModal] == NSAlertSecondButtonReturn && canOpenApp && !app.terminated)
         [app activateWithOptions:0];
 }
 

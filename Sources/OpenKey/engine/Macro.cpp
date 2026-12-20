@@ -27,8 +27,8 @@ static Uint32 _charBuff;
 static int _kMacro;
 
 string (*macroClipboardText)() = nullptr;
+bool (*macroValueResolver)(const string&, const string&, string&) = nullptr;
 
-static const char* _dynamicValueNames[] = {"{date}", "{time}", "{weekday}", "{day}", "{month}", "{year}", "{clipboard}"};
 static const char* _weekdays[] = {"Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"};
 
 #define MAX_MACRO_TEXT_SIZE 255 //the saved data keeps the text size in one byte
@@ -39,73 +39,123 @@ static const char* _weekdays[] = {"Chủ Nhật", "Thứ Hai", "Thứ Ba", "Th�
 static vector<bool> _valuePositions;
 
 static bool hasDynamicValue(const string& content) {
-    for (const char* name : _dynamicValueNames) {
-        if (content.find(name) != string::npos)
-            return true;
-    }
+    return content.find('{') != string::npos && content.find('}') != string::npos;
+}
+
+static bool knownValue(const string& name) {
+    static const char* names[] = {"date", "time", "weekday", "day", "month", "year", "clipboard", "arg",
+        "lunar", "amlich", "calc", "tien", "money", "number", "uuid", "unicode", "u", "symbol", "emoji"};
+    for (const char* value : names) if (name == value) return true;
     return false;
 }
 
-static string dynamicValue(const string& name, const struct tm& now, bool& known) {
+struct MacroExpansionContext {
+    struct tm now;
+    const string* argument;
+    const string* clipboard;
+    bool readClipboard = false;
+    string clipboardValue;
+};
+
+static bool dynamicValue(const string& name, const string& parameter, bool hasParameter,
+                         MacroExpansionContext& context, string& value) {
     char buff[32];
-    known = true;
-    if (name == "{date}") {
+    const struct tm& now = context.now;
+    if (name == "arg" && !hasParameter) {
+        if (context.argument == nullptr || context.argument->empty()) return false;
+        value = *context.argument;
+    } else if (name == "clipboard" && !hasParameter) {
+        if (!context.readClipboard) {
+            context.clipboardValue = context.clipboard ? *context.clipboard : macroClipboardText ? macroClipboardText() : "";
+            context.readClipboard = true;
+        }
+        value = context.clipboardValue;
+    } else if (name == "date" && !hasParameter) {
         snprintf(buff, sizeof(buff), "%02d/%02d/%04d", now.tm_mday, now.tm_mon + 1, now.tm_year + 1900);
-    } else if (name == "{time}") {
-        snprintf(buff, sizeof(buff), "%02d:%02d", now.tm_hour, now.tm_min);
-    } else if (name == "{weekday}") {
-        return _weekdays[now.tm_wday];
-    } else if (name == "{day}") {
-        snprintf(buff, sizeof(buff), "%d", now.tm_mday);
-    } else if (name == "{month}") {
-        snprintf(buff, sizeof(buff), "%d", now.tm_mon + 1);
-    } else if (name == "{year}") {
-        snprintf(buff, sizeof(buff), "%d", now.tm_year + 1900);
-    } else if (name == "{clipboard}") {
-        return macroClipboardText != nullptr ? macroClipboardText() : "";
+        value = buff;
+    } else if (name == "time" && !hasParameter) {
+        snprintf(buff, sizeof(buff), "%02d:%02d", now.tm_hour, now.tm_min); value = buff;
+    } else if (name == "weekday" && !hasParameter) {
+        value = _weekdays[now.tm_wday];
+    } else if (name == "day" && !hasParameter) {
+        value = to_string(now.tm_mday);
+    } else if (name == "month" && !hasParameter) {
+        value = to_string(now.tm_mon + 1);
+    } else if (name == "year" && !hasParameter) {
+        value = to_string(now.tm_year + 1900);
     } else {
-        known = false;
-        return "";
+        return macroValueResolver != nullptr && macroValueResolver(name, parameter, value);
     }
-    return buff;
+    return true;
 }
 
-//the content cut into fixed text and filled dynamic values (isValue)
-static void splitDynamicValues(const string& content, vector<pair<string, bool>>& parts) {
-    parts.clear();
-    time_t time = std::time(nullptr);
-    struct tm now;
-    localtime_r(&time, &now);
+//Match braces once, then parse only the template syntax. A returned value is appended
+//as plain data, so a clipboard/argument containing "{uuid}" cannot execute another token.
+static bool expandRange(const string& content, const vector<size_t>& closing, size_t first, size_t last,
+                        int depth, MacroExpansionContext& context, vector<pair<string, bool>>& parts) {
+    if (depth > 8) return false;
     string text;
-    size_t i = 0, end;
-    bool known;
-    while (i < content.size()) {
-        if (content[i] == '{' && (end = content.find('}', i)) != string::npos) {
-            string value = dynamicValue(content.substr(i, end - i + 1), now, known);
-            if (known) {
-                if (!text.empty())
-                    parts.push_back(make_pair(text, false));
-                text.clear();
-                parts.push_back(make_pair(value, true));
-                i = end + 1;
-                continue;
-            }
+    size_t size = 0;
+    for (size_t pos = first; pos < last;) {
+        if (content[pos] != '{' || closing[pos] == string::npos || closing[pos] >= last) {
+            text += content[pos++]; continue;
         }
-        text += content[i++];
+        size_t nameEnd = pos+1;
+        while (nameEnd < closing[pos] && nameEnd-pos <= 32 &&
+               content[nameEnd] >= 'a' && content[nameEnd] <= 'z') nameEnd++;
+        string name = content.substr(pos+1, nameEnd-pos-1);
+        bool hasParameter = nameEnd < closing[pos] && content[nameEnd] == ':';
+        if (!knownValue(name) || (nameEnd != closing[pos] && !hasParameter)) {
+            text += content[pos++]; continue;
+        }
+        string parameter;
+        if (hasParameter) {
+            vector<pair<string, bool>> nested;
+            if (!expandRange(content, closing, nameEnd+1, closing[pos], depth+1, context, nested)) return false;
+            for (const auto& part : nested) parameter += part.first;
+        }
+        string value;
+        if (!dynamicValue(name, parameter, hasParameter, context, value)) return false;
+        size += text.size()+value.size();
+        if (size > MAX_MACRO_CONTENT_SIZE) return false;
+        if (!text.empty()) parts.emplace_back(text, false);
+        text.clear(); parts.emplace_back(value, true);
+        pos = closing[pos]+1;
     }
-    if (!text.empty())
-        parts.push_back(make_pair(text, false));
+    if (size + text.size() > MAX_MACRO_CONTENT_SIZE) return false;
+    if (!text.empty()) parts.emplace_back(text, false);
+    return true;
+}
+
+static bool splitDynamicValues(const string& content, vector<pair<string, bool>>& parts,
+                               const string* argument=nullptr, const string* clipboard=nullptr) {
+    parts.clear();
+    if (content.size() > MAX_MACRO_CONTENT_SIZE || (argument && argument->size() > 512)) return false;
+    vector<size_t> closing(content.size(), string::npos), stack;
+    for (size_t pos = 0; pos < content.size(); pos++) {
+        if (content[pos] == '{') stack.push_back(pos);
+        else if (content[pos] == '}' && !stack.empty()) {
+            closing[stack.back()] = pos; stack.pop_back();
+        }
+    }
+    time_t clock = std::time(nullptr);
+    MacroExpansionContext context;
+    localtime_r(&clock, &context.now);
+    context.argument = argument; context.clipboard = clipboard;
+    return expandRange(content, closing, 0, content.size(), 0, context, parts);
+}
+
+bool expandMacroContent(const string& content, string& output, const string* argument, const string* clipboard) {
+    vector<pair<string, bool>> parts;
+    if (!splitDynamicValues(content, parts, argument, clipboard)) { output.clear(); return false; }
+    output.clear();
+    for (const auto& part : parts) output += part.first;
+    return true;
 }
 
 string fillMacroDynamicValues(const string& content) {
-    if (!hasDynamicValue(content))
-        return content;
-    vector<pair<string, bool>> parts;
-    splitDynamicValues(content, parts);
-    string result;
-    for (const pair<string, bool>& part : parts)
-        result += part.first;
-    return result;
+    string output;
+    return expandMacroContent(content, output) ? output : content;
 }
 
 static void convert(const string& str, vector<Uint32>& outData) {
@@ -247,30 +297,32 @@ static bool modifyCaseUnicode(Uint32& code, const bool& isUpperCase=true) {
 }
 
 //content to type: dynamic values are filled now
-static void getContentCode(const MacroData& data, vector<Uint32>& macroContentCode) {
+static bool getContentCode(const MacroData& data, vector<Uint32>& macroContentCode, const string* argument=nullptr) {
     _valuePositions.clear();
     if (!data.hasDynamicValue) {
         macroContentCode = data.macroContentCode;
-        return;
+        return true;
     }
     macroContentCode.clear();
     vector<pair<string, bool>> parts;
-    splitDynamicValues(data.macroContent, parts);
+    if (!splitDynamicValues(data.macroContent, parts, argument)) return false;
     vector<Uint32> code;
     for (const pair<string, bool>& part : parts) {
         convert(part.first, code);
         macroContentCode.insert(macroContentCode.end(), code.begin(), code.end());
         _valuePositions.insert(_valuePositions.end(), code.size(), part.second);
     }
+    return true;
 }
 
-bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
+static bool findMacroWithArgument(vector<Uint32>& key, vector<Uint32>& macroContentCode, const string* argument=nullptr, bool* found=nullptr) {
     for (c = 0; c < key.size(); c++) {
         key[c] = getCharacterCode(key[c]);
     }
     if (macroMap.find(key) != macroMap.end()) {
-        getContentCode(macroMap[key], macroContentCode);
-        return true;
+        if (argument && macroMap[key].macroContent.find("{arg}") == string::npos) return false;
+        if (found) *found = true;
+        return getContentCode(macroMap[key], macroContentCode, argument);
     }
     if (vAutoCapsMacro) {
         _macroFlag = false;
@@ -283,7 +335,9 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
         
         if (key.size() > 0 && modifyCaseUnicode(key[0], false)) {
             if (macroMap.find(key) != macroMap.end()) {
-                getContentCode(macroMap[key], macroContentCode);
+                if (argument && macroMap[key].macroContent.find("{arg}") == string::npos) return false;
+                if (found) *found = true;
+                if (!getContentCode(macroMap[key], macroContentCode, argument)) return false;
                 for (c = 0; c < macroContentCode.size(); c++) {
                     //a dynamic value (clipboard, date,...) is typed as it is
                     if (c < _valuePositions.size() && _valuePositions[c])
@@ -305,6 +359,30 @@ bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
         }
     }
     return false;
+}
+
+bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode) {
+    return findMacroWithArgument(key, macroContentCode);
+}
+
+int resolveMacroInput(const string& text, vector<Uint32>& macroContentCode) {
+    if (text.empty() || text.size() > 512) return 0;
+    vector<Uint32> key;
+    convert(text, key);
+    bool found = false;
+    if (findMacroWithArgument(key, macroContentCode, nullptr, &found)) return 1;
+    if (found) return -1;
+    //An exact alias containing ':' wins over an alias:argument invocation.
+    size_t colon = text.rfind(':');
+    while (colon != string::npos && colon > 0) {
+        convert(text.substr(0, colon), key);
+        string argument = text.substr(colon+1);
+        found = false;
+        if (findMacroWithArgument(key, macroContentCode, &argument, &found)) return 1;
+        if (found) return -1;
+        colon = text.rfind(':', colon-1);
+    }
+    return 0;
 }
 
 bool hasMacro(const string& macroName) {

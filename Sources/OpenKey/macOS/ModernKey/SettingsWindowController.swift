@@ -22,11 +22,108 @@ extension NSWindowController {
     }
 }
 
+/// Return after the external settings window closes, without overriding a user's app switch.
+struct KeyboardSettingsReturnState {
+    enum Action { case wait, restore, cancel }
+    private var sawWindow = false
+    private var sawActive = false
+    private var inactiveSince: TimeInterval?
+    private var started: TimeInterval?
+
+    mutating func update(originVisible: Bool, terminated: Bool, active: Bool,
+                         hasWindows: Bool?, now: TimeInterval) -> Action {
+        guard originVisible else { return .cancel }
+        if terminated { return .restore }
+        if started == nil { started = now }
+        if hasWindows == true { sawWindow = true }
+        if hasWindows == false && sawWindow { return .restore }
+        if active {
+            sawActive = true
+            inactiveSince = nil
+        } else if sawActive {
+            if inactiveSince == nil { inactiveSince = now }
+            //A closing animation can briefly leave an inactive window in AXWindows.
+            if now - (inactiveSince ?? now) >= 0.75 { return .cancel }
+        }
+        if !sawWindow && now - (started ?? now) >= 5 { return .cancel }
+        return .wait
+    }
+}
+
+@MainActor final class KeyboardSettingsHandoff {
+    static let shared = KeyboardSettingsHandoff()
+    private weak var origin: NSWindow?
+    private var destination: NSRunningApplication?
+    private var timer: Timer?
+    private var state = KeyboardSettingsReturnState()
+    private var generation = 0
+
+    func open(from window: NSWindow?) {
+        cancel()
+        origin = window
+        let request = generation
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!
+        NSWorkspace.shared.open(url, configuration: configuration) { [weak self] application, error in
+            DispatchQueue.main.async {
+                guard let self = self, self.generation == request else { return }
+                guard error == nil, let application = application, self.origin?.isVisible == true else {
+                    self.cancel(); return
+                }
+                self.destination = application
+                VKLogger.log("opened Keyboard settings; tracking return to ViKey", category: "settings")
+                let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+                    DispatchQueue.main.async { self?.poll() }
+                }
+                self.timer = timer
+                RunLoop.main.add(timer, forMode: .common)
+                self.poll()
+            }
+        }
+    }
+
+    private func poll() {
+        guard let window = origin, let application = destination else { cancel(); return }
+        let hasWindows: Bool?
+        if application.isTerminated {
+            hasWindows = false
+        } else {
+            let element = AXUIElementCreateApplication(application.processIdentifier)
+            AXUIElementSetMessagingTimeout(element, 0.05)
+            var value: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value)
+            hasWindows = result == .success ? (value as? [AXUIElement]).map { !$0.isEmpty } : nil
+        }
+        switch state.update(originVisible: window.isVisible && !window.isMiniaturized,
+                            terminated: application.isTerminated, active: application.isActive,
+                            hasWindows: hasWindows, now: Date.timeIntervalSinceReferenceDate) {
+        case .wait: break
+        case .cancel:
+            VKLogger.log("cancelled Keyboard settings return", category: "settings")
+            cancel()
+        case .restore:
+            cancel()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            VKLogger.log("Keyboard settings closed; restored ViKey settings window", category: "settings")
+        }
+    }
+
+    private func cancel() {
+        generation += 1
+        timer?.invalidate(); timer = nil
+        origin = nil; destination = nil
+        state = KeyboardSettingsReturnState()
+    }
+}
+
 @objc final class SettingsWindowController: NSWindowController {
     /// posted when settings change outside the settings window (menu bar, smart switch,...)
     @objc static let settingsDidChangeNotification = Notification.Name("OpenKeySettingsDidChange")
 
-    @objc static let aboutTab = 5
+    @objc static let aboutTab = 6
 
     private let model = SettingsModel()
     private let apps = AppsModel()
@@ -40,6 +137,7 @@ extension NSWindowController {
         addTab(SpellingSettingsView(model: model), title: "Chính tả", symbol: "textformat.abc")
         addTab(MacroSettingsView(model: model), title: "Gõ tắt", symbol: "text.badge.plus")
         addTab(AppsSettingsView(apps: apps, model: model), title: "Ứng dụng", symbol: "square.grid.2x2")
+        addTab(TypingToolsSettingsView(preferences: .shared), title: "Trợ lý gõ", symbol: "wand.and.stars")
         addTab(SystemSettingsView(model: model), title: "Hệ thống", symbol: "gearshape")
         addTab(AboutSettingsView(), title: "Giới thiệu", symbol: "info.circle")
 

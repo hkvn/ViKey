@@ -215,6 +215,8 @@ void vKeyHandleEvent(const vKeyEvent& event,
  * Start a new word
  */
 void startNewSession();
+/// Forget all edit history after a click, explicit replacement or change of context.
+void resetTypingState();
 
 /**
  * do some task in english mode (use for macro)
@@ -235,6 +237,10 @@ void vSetCheckSpelling();
  * temporarily turn off OpenKey engine
  */
 void vTempOffEngine(const bool& off=true);
+
+/// Explicit reconversion preview. Uses an isolated copy of the current typing state;
+/// never changes the live word, options, macros or per-app language.
+string convertTypedText(const string& text, int inputType);
 
 /**
  * The app reads keys on its own thread and changes engine data (macros, per-app memory, new session,...)

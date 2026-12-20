@@ -10,6 +10,8 @@
 
 #define OPENKEY_BUNDLE @"com.hkvn.vikey"
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AppDelegate : NSObject <NSApplicationDelegate>
 
 /// reads the settings into the engine and refreshes the menu
@@ -27,12 +29,20 @@
 -(void)setGrayIcon:(BOOL)val;
 
 -(void)onMacroSelected;
+-(void)onReconvertSelected;
 -(void)onDiagnosticsSelected;
-/// the app which turns on Secure Input, nil when it is off
--(NSString*)secureInputStatus;
+/// the unverified app macOS reports; nil when Secure Input is off
+-(NSString* _Nullable)secureInputStatus;
+-(NSString* _Nullable)secureInputDetectionTime;
+-(NSString* _Nullable)secureInputInitialApp;
+/// the reported app, only while it is still running and can be opened (never ViKey itself)
+-(NSRunningApplication* _Nullable)secureInputReportedApplication;
+-(NSRunningApplication* _Nullable)secureInputInitialApplication;
 -(void)onQuickConvert;
 -(void)setQuickConvertString;
 
 -(void)showIconOnDock:(BOOL)val;
 @end
+
+NS_ASSUME_NONNULL_END
 

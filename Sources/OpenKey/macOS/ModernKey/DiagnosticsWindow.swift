@@ -13,6 +13,7 @@ struct DiagnosticsRow: Identifiable, Equatable {
     let label: String
     let value: String
     var warning = false
+    var application: NSRunningApplication?
     var id: String { label }
 }
 
@@ -121,7 +122,7 @@ final class DiagnosticsModel: ObservableObject {
         let state = DiagnosticsSection(title: "Trạng thái", rows: [
             DiagnosticsRow(label: "Quyền Trợ năng (Accessibility)", value: trusted ? "Đã cấp" : "Chưa cấp", warning: !trusted),
             DiagnosticsRow(label: "Bắt phím", value: tap, warning: !status.tapRunning || !status.tapEnabled),
-            DiagnosticsRow(label: "Secure Input", value: secureInput.map { "Bật, \($0)" } ?? "Tắt", warning: secureInput != nil),
+            DiagnosticsRow(label: "Secure Input", value: secureInput != nil ? "Bật" : "Tắt", warning: secureInput != nil),
             DiagnosticsRow(label: "Chế độ gõ", value: vLanguage != 0 ? "Tiếng Việt" : "English"),
             DiagnosticsRow(label: "Kiểu gõ", value: inputType),
             DiagnosticsRow(label: "Bảng mã", value: codeTable),
@@ -180,7 +181,19 @@ final class DiagnosticsModel: ObservableObject {
             DiagnosticsRow(label: "Tương thích layout khác", value: onOff(vPerformLayoutCompat)),
         ])
 
-        return [app, state, apps, keyboard, performance, settings]
+        var sections = [app]
+        if let secureInput {
+            sections.append(DiagnosticsSection(title: "Secure Input", rows: [
+                DiagnosticsRow(label: "macOS báo", value: secureInput, warning: true,
+                               application: appDelegate?.secureInputReportedApplication()),
+                DiagnosticsRow(label: "ViKey phát hiện lúc", value: appDelegate?.secureInputDetectionTime() ?? "Chưa xác định"),
+                DiagnosticsRow(label: "Ứng dụng khi phát hiện", value: appDelegate?.secureInputInitialApp() ?? "Chưa xác định",
+                               application: appDelegate?.secureInputInitialApplication()),
+                DiagnosticsRow(label: "Độ tin cậy", value: "Chưa xác minh. macOS có thể chỉ báo ứng dụng phía trước; ứng dụng khi phát hiện cũng chỉ là đầu mối."),
+                DiagnosticsRow(label: "Cách kiểm tra", value: "Tắt Secure Keyboard Entry hoặc đóng ô mật khẩu trong ứng dụng nghi vấn, rồi xem Secure Input có chuyển sang Tắt không."),
+            ]))
+        }
+        return sections + [state, apps, keyboard, performance, settings]
     }
 }
 
@@ -195,13 +208,25 @@ struct DiagnosticsView: View {
                     Section(section.title) {
                         ForEach(section.rows) { row in
                             LabeledContent(row.label) {
-                                HStack(spacing: 4) {
-                                    if row.warning {
-                                        Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    HStack(spacing: 4) {
+                                        if row.warning {
+                                            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                                        }
+                                        Text(row.value)
+                                            .foregroundColor(row.warning ? .primary : .secondary)
+                                            .textSelection(.enabled)
+                                            .multilineTextAlignment(.trailing)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
-                                    Text(row.value)
-                                        .foregroundColor(row.warning ? .primary : .secondary)
-                                        .textSelection(.enabled)
+                                    if let application = row.application {
+                                        Button("Mở \(application.localizedName ?? "ứng dụng")") {
+                                            if !application.isTerminated {
+                                                application.activate(options: [])
+                                            }
+                                        }
+                                        .help("Mở để kiểm tra; thông tin này chưa xác minh ứng dụng đã bật Secure Input")
+                                    }
                                 }
                             }
                         }

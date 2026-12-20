@@ -54,6 +54,7 @@ static CFRunLoopRef       tapRunLoop;
     eventMask = ((1 << kCGEventKeyDown) |
                  (1 << kCGEventKeyUp) |
                  (1 << kCGEventFlagsChanged) |
+                 (1 << NSEventTypeSystemDefined) | //Fn + media keys cancels a standalone Fn press
                  (1 << kCGEventLeftMouseDown) |
                  (1 << kCGEventRightMouseDown));
     

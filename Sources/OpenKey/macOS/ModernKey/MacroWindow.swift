@@ -99,22 +99,12 @@ final class MacroModel: ObservableObject {
     }
 }
 
-/// values filled each time the macro is typed, see fillMacroDynamicValues in Macro.h
-private let dynamicValues: [(title: String, token: String)] = [
-    ("Ngày (31/10/2026)", "{date}"),
-    ("Giờ (14:05)", "{time}"),
-    ("Thứ (Thứ Bảy)", "{weekday}"),
-    ("Ngày trong tháng (31)", "{day}"),
-    ("Tháng (10)", "{month}"),
-    ("Năm (2026)", "{year}"),
-    ("Nội dung clipboard", "{clipboard}"),
-]
-
 struct MacroView: View {
     @ObservedObject var model: MacroModel
     @State private var selection = Set<String>()
     @State private var text = ""
     @State private var content = ""
+    @State private var sampleArgument = ""
 
     @State private var tooLong = false
 
@@ -139,6 +129,7 @@ struct MacroView: View {
                 if selected.count == 1, let item = model.macros.first(where: { selected.contains($0.text) }) {
                     text = item.text
                     content = item.content
+                    sampleArgument = MacroTemplates.samples.first(where: { $0.alias == item.text })?.argument ?? ""
                 }
             }
 
@@ -149,7 +140,7 @@ struct MacroView: View {
                 TextField("Nội dung đầy đủ", text: $content)
                 Menu {
                     Section("Điền khi gõ") {
-                        ForEach(dynamicValues, id: \.token) { value in
+                        ForEach(MacroTemplates.tokens, id: \.token) { value in
                             Button("\(value.title)  \(value.token)") { content += value.token }
                         }
                     }
@@ -158,7 +149,7 @@ struct MacroView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("Chèn giá trị tự động: ngày, giờ, clipboard,…")
+                .help("Chèn biến macro: ngày âm, ngày giờ, tính toán, tiền, UUID, ký hiệu,…")
                 Button(model.texts.contains(text) ? "Sửa" : "Thêm") {
                     if model.save(text: text, content: content) {
                         text = ""
@@ -172,6 +163,27 @@ struct MacroView: View {
             }
             .padding(10)
 
+            VStack(alignment: .leading, spacing: 6) {
+                if content.contains("{arg}") {
+                    HStack {
+                        Text("Tham số mẫu").foregroundColor(.secondary)
+                        TextField("Ví dụ 1250000 hoặc 2+3", text: $sampleArgument)
+                    }
+                }
+                let preview = content.isEmpty ? nil : MacroTemplates.expand(content,
+                    argument: content.contains("{arg}") ? sampleArgument : nil, clipboard: "[nội dung clipboard]")
+                HStack(alignment: .top) {
+                    Text("Xem trước").foregroundColor(.secondary)
+                    Text(content.isEmpty ? "Chọn một macro hoặc nhập nội dung để xem kết quả."
+                         : preview ?? (content.contains("{arg}") ? "Nhập tham số phù hợp để thử macro." : "Biến hoặc tham số chưa hợp lệ."))
+                        .foregroundColor(preview == nil ? .secondary : .primary).textSelection(.enabled).lineLimit(3)
+                    Spacer(minLength: 0)
+                }
+                Text(text.isEmpty ? "Gõ từ tắt rồi nhấn Space để tự chèn ngay trong ứng dụng."
+                    : "Gõ \(text)\(content.contains("{arg}") ? ":" + (sampleArgument.isEmpty ? "giá_trị" : sampleArgument) : "") rồi Space. Giá trị động được tính lại mỗi lần gõ.")
+                    .font(.caption).foregroundColor(.secondary)
+            }.padding(.horizontal, 10).padding(.bottom, 10)
+            Divider()
             HStack {
                 Button {
                     //only the rows on screen: the search may hide some selected ones
@@ -189,6 +201,16 @@ struct MacroView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
+                Menu("Mẫu macro") {
+                    ForEach(MacroTemplates.samples) { item in
+                        Button("\(item.title) · \(item.alias)") {
+                            selection = []; text = item.alias; content = item.content; sampleArgument = item.argument
+                        }
+                    }
+                    Divider()
+                    Button("Thêm tất cả mẫu còn thiếu") { MacroFunctions.installSamples() }
+                }
+                .fixedSize()
                 Menu("Nhập / Xuất") {
                     Button("Nhập từ file…") { model.importFromFile() }
                     Button("Xuất ra file…") { model.exportToFile() }
@@ -197,7 +219,8 @@ struct MacroView: View {
             }
             .padding([.horizontal, .bottom], 10)
         }
-        .frame(minWidth: 520, minHeight: 400)
+        .frame(minWidth: 640, minHeight: 500)
+        .background(Color(nsColor: .windowBackgroundColor))
         .alert("Từ gõ tắt quá dài", isPresented: $tooLong) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -214,7 +237,7 @@ struct MacroView: View {
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacroView(model: model)))
         window.title = "Gõ tắt"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 580, height: 480))
+        window.setContentSize(NSSize(width: 720, height: 560))
         window.isReleasedWhenClosed = false
         window.center()
         self.window = window

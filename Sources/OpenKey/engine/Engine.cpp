@@ -10,6 +10,7 @@
 #include "Engine.h"
 #include <string.h>
 #include <list>
+#include <tuple>
 #include "Macro.h"
 
 static vector<Uint8> _charKeyCode = {
@@ -543,6 +544,15 @@ void startNewSession() {
     _hasHandledMacro = false;
     _hasHandleQuickConsonant = false;
     _longWordHelper.clear();
+}
+
+void resetTypingState() {
+    vCheckSpelling = _useSpellCheckingBefore;
+    startNewSession();
+    _spaceCount = 0;
+    _typingStates.clear(); _typingStatesData.clear(); _specialChar.clear();
+    _willTempOffEngine = false;
+    hMacroKey.clear(); hMacroData.clear(); hCode = vDoNothing; hExt = 1;
 }
 
 void checkCorrectVowel(vector<vector<Uint16>>& charset, int& i, int& k, const Uint16& markKey) {
@@ -1646,4 +1656,55 @@ void vKeyHandleEvent(const vKeyEvent& event,
     //cout<<"index "<<(int)_index<< ", stateIndex "<<(int)_stateIndex<<", word "<<_typingStates.size()<<", long word "<<_longWordHelper.size()<< endl;
     //cout<<"backspace "<<(int)hBPC<<endl;
     //cout<<"new char "<<(int)hNCC<<endl<<endl;
+}
+
+string convertTypedText(const string& text, int inputType) {
+    ENGINE_LOCK;
+    if (text.size() > 8192) return text;
+    //The engine predates multiple sessions. Keep the live session intact while running a preview.
+    auto scalars = std::make_tuple(_index, _stateIndex, tempDisableKey, _spaceCount, _hasHandledMacro,
+        _upperCaseStatus, _useSpellCheckingBefore, _hasHandleQuickConsonant, _willTempOffEngine,
+        vInputType, vCodeTable, vCheckSpelling, vUseMacro, vQuickTelex, vQuickStartConsonant,
+        vQuickEndConsonant, vRestoreIfWrongSpelling, vUpperCaseFirstChar, vFreeMark);
+    Uint32 word[MAX_BUFF], states[MAX_BUFF];
+    memcpy(word, TypingWord, sizeof(word)); memcpy(states, KeyStates, sizeof(states));
+    auto hook = HookState;
+    auto longWord = _longWordHelper, special = _specialChar, stateData = _typingStatesData;
+    auto history = _typingStates;
+    vInputType = inputType >= 0 && inputType <= 3 ? inputType : 0;
+    vCodeTable = 0; vCheckSpelling = 1; vUseMacro = 0; vQuickTelex = 0;
+    vQuickStartConsonant = 0; vQuickEndConsonant = 0; vRestoreIfWrongSpelling = 0;
+    vUpperCaseFirstChar = 0; vFreeMark = 0;
+    _useSpellCheckingBefore = true; _spaceCount = 0; _willTempOffEngine = false;
+    _typingStates.clear(); _specialChar.clear(); startNewSession();
+    wstring result;
+    auto append = [&](Uint32 data) {
+        result += (wchar_t)((data & (CHAR_CODE_MASK | PURE_CHARACTER_MASK)) ? data & 0xFFFF : keyCodeToCharacter(data));
+    };
+    for (wchar_t ch : utf8ToWideString(text)) {
+        if (!((ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') || (ch >= L'0' && ch <= L'9'))) {
+            result += ch; startNewSession(); _spaceCount = 0;
+            continue;
+        }
+        bool caps = ch >= L'A' && ch <= L'Z';
+        wchar_t lower = caps ? ch + 32 : ch;
+        int code = -1;
+        for (int candidate = 0; candidate < 128; candidate++) {
+            if (keyCodeToCharacter(candidate) == lower) { code = candidate; break; }
+        }
+        if (code < 0) { result += ch; startNewSession(); continue; }
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, (Uint16)code, caps ? 1 : 0);
+        if (HookState.code == vDoNothing) { result += ch; continue; }
+        for (int count = 0; count < HookState.backspaceCount && !result.empty(); count++) result.pop_back();
+        for (int pos = HookState.newCharCount - 1; pos >= 0; pos--) append(HookState.charData[pos]);
+        if (HookState.code == vRestore || HookState.code == vRestoreAndStartNewSession) result += ch;
+    }
+    memcpy(TypingWord, word, sizeof(word)); memcpy(KeyStates, states, sizeof(states));
+    HookState = hook; _longWordHelper = longWord; _specialChar = special;
+    _typingStatesData = stateData; _typingStates = history;
+    std::tie(_index, _stateIndex, tempDisableKey, _spaceCount, _hasHandledMacro,
+        _upperCaseStatus, _useSpellCheckingBefore, _hasHandleQuickConsonant, _willTempOffEngine,
+        vInputType, vCodeTable, vCheckSpelling, vUseMacro, vQuickTelex, vQuickStartConsonant,
+        vQuickEndConsonant, vRestoreIfWrongSpelling, vUpperCaseFirstChar, vFreeMark) = scalars;
+    return wideStringToUtf8(result);
 }

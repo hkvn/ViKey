@@ -10,6 +10,25 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@interface VKTypingTools : NSObject
++(void)reloadSettings;
++(NSString*)reconvert:(NSString*)text inputType:(NSInteger)inputType;
++(BOOL)secureInputEnabled;
++(void)resetSession;
+/// Called only after the UI verifies the original field and selection still match.
++(BOOL)insertText:(NSString*)text processIdentifier:(int)pid;
+@end
+
+/// Bounded, volatile token tracking for optional mixed-language preservation.
+/// Cleared on editing, clicks, focus changes, shortcuts and Secure Input.
+@interface VKLiteralTracker : NSObject
+@property (nonatomic, copy, readonly) NSString* rawText;
+@property (nonatomic, readonly) NSInteger renderedCount;
+-(void)reset;
+-(void)record:(NSString*)text removed:(NSInteger)removed inserted:(NSInteger)inserted;
+-(BOOL)matchesTerms:(NSArray<NSDictionary*>*)terms app:(NSString*)app recognizeIdentifiers:(BOOL)recognize;
+@end
+
 /// one macro: the text to type and the full content
 @interface VKMacro : NSObject
 -(instancetype)initWithText:(NSString*)text content:(NSString*)content;
@@ -19,8 +38,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// posted on the main thread when the macros change
 extern NSNotificationName const VKMacroStoreDidChangeNotification;
+typedef NSString* _Nullable (^VKMacroValueResolver)(NSString* name, NSString* argument);
 
 @interface VKMacroStore : NSObject
++(void)setValueResolver:(VKMacroValueResolver)resolver;
++(void)enableTyping;
++(NSString* _Nullable)expand:(NSString*)content argument:(NSString* _Nullable)argument clipboard:(NSString* _Nullable)clipboard;
 +(NSArray<VKMacro*>*)allMacros;
 +(NSInteger)count;
 +(BOOL)hasMacro:(NSString*)text;

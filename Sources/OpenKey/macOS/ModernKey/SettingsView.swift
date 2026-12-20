@@ -57,6 +57,26 @@ struct TypingSettingsView: View {
                 LabeledContent("Chuyển Tiếng Việt / English") {
                     HotKeyEditor(status: model.switchKeyStatusBinding)
                 }
+                OptionToggle(title: "Chuyển Việt / English bằng Fn / 🌐",
+                             help: "Nhấn rồi thả riêng phím Fn / 🌐 để chuyển chế độ.",
+                             isOn: model.binding(.switchWithFn))
+                    .accessibilityIdentifier("switch-with-fn")
+                    .accessibilityLabel("Chuyển Việt / English bằng Fn / 🌐")
+                if model[.switchWithFn] {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let warning = model.fnWarning {
+                            Label(warning.warningTitle, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                                .accessibilityIdentifier("fn-conflict-warning")
+                            Text(warning.warningMessage)
+                                .font(.caption).foregroundColor(.secondary)
+                        } else {
+                            Text("macOS đã đặt Fn / 🌐 thành Do Nothing. Các tổ hợp Fn với phím khác vẫn dùng bình thường.")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                        Button("Mở cài đặt Bàn phím…") { model.openKeyboardSettings() }
+                    }
+                }
                 OptionToggle(title: "Kêu beep khi chuyển", isOn: model.switchKeyBinding(.beep))
                 OptionToggle(title: "Tạm tắt ViKey bằng phím ⌘", isOn: model.binding(.tempOffOpenKey))
             }
@@ -71,6 +91,11 @@ struct TypingSettingsView: View {
         .formStyle(.grouped)
         .toggleStyle(.switch)
         .frame(width: settingsTabWidth)
+        .alert(item: $model.fnConflictAlert) { warning in
+            Alert(title: Text(warning.warningTitle), message: Text(warning.warningMessage),
+                  primaryButton: .default(Text("Mở cài đặt Bàn phím…")) { model.openKeyboardSettings() },
+                  secondaryButton: .cancel(Text("Để sau")))
+        }
     }
 }
 
@@ -119,6 +144,8 @@ struct MacroSettingsView: View {
                 LabeledContent("Danh sách từ gõ tắt") {
                     Button("Bảng gõ tắt…") { model.openMacroTable() }
                 }
+                Text("Gõ từ tắt rồi Space để tự thay trong ứng dụng. Ví dụ: ;al → ngày âm, ;tinh:2+3 → 5. Trong bảng gõ tắt, dùng nút { } hoặc Mẫu macro để chèn ngày, tính toán, tiền bằng chữ, UUID và ký hiệu.")
+                    .font(.caption).foregroundColor(.secondary)
             }
 
             Section {

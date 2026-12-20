@@ -104,6 +104,34 @@ static void testTelex() {
     checkEqual("telex thuowngf", type("thuowngf"), "thường");
 }
 
+static void testReconversion() {
+    setUp();
+    checkEqual("reconvert telex", convertTypedText("chaof", 0), "chào");
+    checkEqual("reconvert vni", convertTypedText("tie6ng1 Vie6t5", 1), "tiếng Việt");
+    checkEqual("reconvert keeps punctuation and emoji", convertTypedText("xin chaof, 😀", 0), "xin chào, 😀");
+    checkEqual("reconvert preserves accented text", convertTypedText("tiếng Việt", 0), "tiếng Việt");
+    checkEqual("live partial word", type("tiee"), "tiê");
+    auto previous = *pData;
+    vCodeTable = 2; vUseMacro = 1; vInputType = 1;
+    convertTypedText("chaof", 0);
+    check("preview restores options", vCodeTable == 2 && vUseMacro == 1 && vInputType == 1);
+    check("preview restores current hook", pData->code == previous.code && pData->newCharCount == previous.newCharCount && pData->backspaceCount == previous.backspaceCount);
+    vCodeTable = 0; vUseMacro = 0; vInputType = 0;
+    wstring live = utf8ToWideString("tiê");
+    for (char ch : string("ngs")) {
+        vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, keyCodes.at(ch));
+        if (pData->code == vDoNothing) { live += ch; continue; }
+        for (int n = 0; n < pData->backspaceCount && !live.empty(); n++) live.pop_back();
+        for (int n = pData->newCharCount-1; n >= 0; n--) appendCharacter(live, pData->charData[n]);
+    }
+    checkEqual("preview leaves live word editable", wideStringToUtf8(live), "tiếng");
+    type("tuwowngf ");
+    resetTypingState();
+    check("explicit context reset clears output and macro history", pData->code == vDoNothing && pData->macroKey.empty() && pData->newCharCount == 0);
+    vKeyHandleEvent(vKeyEvent::Keyboard, vKeyEventState::KeyDown, KEY_DELETE);
+    check("delete after a context reset cannot restore the previous word", pData->code == vDoNothing && pData->backspaceCount == 0);
+}
+
 static void testSpelling() {
     setUp();
     checkEqual("uych with sac", type("huychs"), "huých");
@@ -215,6 +243,39 @@ static void testMacro() {
     check("delete macro", deleteMacro("vk"));
     check("macro deleted", !hasMacro("vk"));
     vUseMacro = 0;
+}
+
+static void testMacroTemplates() {
+    setUp(); vUseMacro = 1; initMacroMap(nullptr, 0);
+    macroValueResolver = [](const string& name, const string& argument, string& value) {
+        if (name == "calc" && argument == "2+3") { value = "5"; return true; }
+        return false;
+    };
+    string output;
+    string argument = "2+3";
+    check("nested macro argument resolves", expandMacroContent("A {calc:{arg}} B", output, &argument) && output == "A 5 B");
+    addMacro("cl", "{calc:2+3}");
+    checkEqual("static functions expand in normal typing", type("cl "), "5 ");
+    addMacro("xx", "[{arg}]");
+    vector<Uint32> content;
+    check("parameter macro does not expand without an argument", resolveMacroInput("xx", content) == -1);
+    check("parameter macro accepts alias:argument", resolveMacroInput("xx:Hello", content) == 1);
+    wstring value; for (Uint32 ch : content) appendCharacter(value, ch);
+    checkEqual("parameter case is preserved", wideStringToUtf8(value), "[Hello]");
+    addMacro("normal", "unchanged");
+    check("ordinary macro does not consume appended parameters", resolveMacroInput("normal:payload", content) == 0);
+    addMacro("with:colon", "exact");
+    check("exact alias with colon retains priority", resolveMacroInput("with:colon", content) == 1);
+    check("unknown words are not macro calls", resolveMacroInput("hello:world", content) == 0);
+    check("invalid function is not emitted", !expandMacroContent("{calc:1/0}", output));
+    string arg = "{calc:2+3}";
+    check("argument is data rather than a template", expandMacroContent("{arg}", output, &arg) && output == arg);
+    string clipboard = "{calc:2+3}";
+    check("clipboard is not recursively evaluated", expandMacroContent("{clipboard}", output, nullptr, &clipboard) && output == clipboard);
+    check("JSON with a known token still expands", expandMacroContent("{\"value\":\"{calc:2+3}\"}", output) && output == "{\"value\":\"5\"}");
+    check("template nesting is bounded", !expandMacroContent("{calc:{calc:{calc:{calc:{calc:{calc:{calc:{calc:{calc:{calc:2+3}}}}}}}}}}", output));
+    macroValueResolver = nullptr;
+    initMacroMap(nullptr, 0);
 }
 
 static string testClipboard() {
@@ -364,12 +425,14 @@ int main() {
     pData = (vKeyHookState*)vKeyInit();
     testAppMemory();
     testTelex();
+    testReconversion();
     testSpelling();
     testOrthography();
     testVNI();
     testConvertTool();
     testUtf8();
     testMacro();
+    testMacroTemplates();
     testDynamicMacro();
     testReviewFixes();
     printf("engine: %d checks, %d failures\n", checks, failures);

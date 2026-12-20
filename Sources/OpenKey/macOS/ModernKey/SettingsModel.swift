@@ -8,6 +8,8 @@
 
 import AppKit
 import Carbon.HIToolbox
+import CoreFoundation
+import IOKit.hid
 import SwiftUI
 
 /// A yes/no option, saved in NSUserDefaults under its raw value.
@@ -20,6 +22,7 @@ enum Option: String, CaseIterable {
     case modernOrthography = "ModernOrthography"
     case upperCaseFirstChar = "UpperCaseFirstChar"
     case tempOffOpenKey = "vTempOffOpenKey"
+    case switchWithFn = "SwitchWithFn"
     case smartSwitchKey = "UseSmartSwitchKey"
     case rememberCode = "vRememberCode"
     case otherLanguage = "vOtherLanguage"
@@ -56,6 +59,7 @@ enum Option: String, CaseIterable {
         case .modernOrthography: vUseModernOrthography = value
         case .upperCaseFirstChar: vUpperCaseFirstChar = value
         case .tempOffOpenKey: vTempOffOpenKey = value
+        case .switchWithFn: VKTypingTools.reloadSettings()
         case .smartSwitchKey: vUseSmartSwitchKey = value
         case .rememberCode: vRememberCode = value
         case .otherLanguage: vOtherLanguage = value
@@ -120,6 +124,82 @@ enum HotKey {
     }
 }
 
+/// The system's standalone Fn action. A missing preference is not proof that Fn is free.
+enum FnSystemAction: Int, Identifiable {
+    case modifierDisabled = -3, modifierRemapped = -2, unknown = -1
+    case doNothing = 0, inputSource = 1, emoji = 2, dictation = 3
+
+    init(savedValue: Int?, modifierMappings: [[String: NSNumber]] = []) {
+        //macOS stores both the legacy Fn usage and the newer Globe usage.
+        //Globe mapped to legacy Fn is a normal, working configuration.
+        let fnUsages: Set<UInt64> = [0xFF00000003, 0xFF0100000003]
+        for mapping in modifierMappings {
+            guard let source = mapping["HIDKeyboardModifierMappingSrc"]?.uint64Value,
+                  let destination = mapping["HIDKeyboardModifierMappingDst"]?.uint64Value,
+                  fnUsages.contains(source), !fnUsages.contains(destination) else { continue }
+            self = destination == 0x700000000 || destination == 0 ? .modifierDisabled : .modifierRemapped
+            return
+        }
+        self = savedValue.flatMap { (0...3).contains($0) ? Self(rawValue: $0) : nil } ?? .unknown
+    }
+
+    var id: Int { rawValue }
+    var needsAttention: Bool { self != .doNothing }
+    var warningTitle: String {
+        switch self {
+        case .modifierDisabled: return "Phím Fn / 🌐 đang bị vô hiệu hoá"
+        case .modifierRemapped: return "Phím Fn / 🌐 đang được đổi vai trò"
+        case .unknown: return "Chưa xác định chức năng Fn / 🌐"
+        default: return "Fn / 🌐 đang trùng chức năng"
+        }
+    }
+    var warningMessage: String {
+        let reason: String
+        switch self {
+        case .modifierDisabled, .modifierRemapped:
+            return "Trong Cài đặt hệ thống → Bàn phím → Keyboard Shortcuts → Modifier Keys, đặt phím Globe / Fn thành Globe / Fn. “No Action” ở mục này sẽ tắt phím Fn nên ViKey không nhận được. Ở màn Bàn phím chính, vẫn đặt “Press Fn / 🌐 key to” thành “Do Nothing” để ViKey chuyển Việt–Anh."
+        case .inputSource: reason = "macOS đang dùng Fn / 🌐 để chuyển nguồn nhập (Change Input Source)."
+        case .emoji: reason = "macOS đang dùng Fn / 🌐 để mở Emoji & Symbols."
+        case .dictation: reason = "macOS đang dùng Fn / 🌐 để bắt đầu đọc chính tả (Dictation)."
+        case .unknown: reason = "ViKey chưa đọc được chức năng Fn / 🌐 của macOS. Hãy kiểm tra cài đặt trước khi dùng."
+        case .doNothing: return "macOS đã đặt Fn / 🌐 thành Do Nothing."
+        }
+        return reason + " Để dùng Fn chuyển Việt–Anh trong ViKey, vào Cài đặt hệ thống → Bàn phím, đặt “Press Fn / 🌐 key to” thành “Do Nothing”."
+    }
+
+    static func read() -> Self {
+        let domain = "com.apple.HIToolbox" as CFString
+        //Refresh the system domain after returning from Keyboard settings. Never write it.
+        var valid: DarwinBoolean = false
+        let synced = CFPreferencesAppSynchronize(domain)
+        let value = synced ? CFPreferencesGetAppIntegerValue("AppleFnUsageType" as CFString, domain, &valid) : 0
+        return Self(savedValue: valid.boolValue ? value : nil, modifierMappings: connectedModifierMappings())
+    }
+
+    private static func connectedModifierMappings() -> [[String: NSNumber]] {
+        //Enumerate metadata only, without opening devices or monitoring input.
+        //Ignore saved profiles for keyboards that are no longer connected.
+        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        IOHIDManagerSetDeviceMatching(manager, [kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop,
+                                              kIOHIDDeviceUsageKey: kHIDUsage_GD_Keyboard] as CFDictionary)
+        let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+        var profiles = Set<String>()
+        for device in devices {
+            let vendor = (IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? NSNumber)?.intValue ?? 0
+            let product = (IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? NSNumber)?.intValue ?? 0
+            profiles.insert("com.apple.keyboard.modifiermapping.\(vendor)-\(product)-0")
+        }
+        CFPreferencesSynchronize(kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        return profiles.flatMap { profile in
+            let value = CFPreferencesCopyValue(profile as CFString, kCFPreferencesAnyApplication,
+                                               kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+                ?? CFPreferencesCopyValue(profile as CFString, kCFPreferencesAnyApplication,
+                                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            return value as? [[String: NSNumber]] ?? []
+        }
+    }
+}
+
 final class SettingsModel: ObservableObject {
     static let inputTypes = ["Telex", "VNI", "Simple Telex 1", "Simple Telex 2"]
 
@@ -128,24 +208,36 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var inputType = 0
     @Published private(set) var codeTable = 0
     @Published private(set) var switchKeyStatus: Int32 = 0
+    @Published private(set) var fnSystemAction: FnSystemAction = .unknown
+    @Published var fnConflictAlert: FnSystemAction?
 
     private let defaults: UserDefaults
+    private let readFnSystemAction: () -> FnSystemAction
     private var observer: NSObjectProtocol?
+    private var activationObserver: NSObjectProtocol?
 
     /// tests pass their own defaults, so they do not touch the user's settings
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, readFnSystemAction: @escaping () -> FnSystemAction = FnSystemAction.read) {
         self.defaults = defaults
+        self.readFnSystemAction = readFnSystemAction
         reload()
         //the menu bar can change settings too
         observer = NotificationCenter.default.addObserver(forName: SettingsWindowController.settingsDidChangeNotification,
                                                           object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         }
+        activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                     object: nil, queue: .main) { [weak self] _ in
+            self?.refreshFnSystemAction()
+        }
     }
 
     deinit {
         if let observer = observer {
             NotificationCenter.default.removeObserver(observer)
+        }
+        if let activationObserver = activationObserver {
+            NotificationCenter.default.removeObserver(activationObserver)
         }
     }
 
@@ -161,6 +253,7 @@ final class SettingsModel: ObservableObject {
         inputType = defaults.integer(forKey: "InputType")
         codeTable = defaults.integer(forKey: "CodeTable")
         switchKeyStatus = vSwitchKeyStatus
+        refreshFnSystemAction()
     }
 
     subscript(option: Option) -> Bool {
@@ -176,6 +269,27 @@ final class SettingsModel: ObservableObject {
         options[option] = on
         defaults.set(on != option.isInverted ? 1 : 0, forKey: option.rawValue)
         option.apply(on)
+        if option == .switchWithFn { refreshFnSystemAction(notify: on) }
+    }
+
+    var fnWarning: FnSystemAction? {
+        self[.switchWithFn] && fnSystemAction.needsAttention ? fnSystemAction : nil
+    }
+
+    func refreshFnSystemAction(notify: Bool = false) {
+        let action = readFnSystemAction()
+        let changed = action != fnSystemAction
+        fnSystemAction = action
+        if !self[.switchWithFn] || !action.needsAttention {
+            fnConflictAlert = nil
+        } else if notify || changed {
+            fnConflictAlert = action
+        }
+    }
+
+    @MainActor func openKeyboardSettings() {
+        let window = NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow ?? NSApp.keyWindow
+        KeyboardSettingsHandoff.shared.open(from: window)
     }
 
     //MARK: input method, input type, code table

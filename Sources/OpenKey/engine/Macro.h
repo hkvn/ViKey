@@ -27,6 +27,8 @@ struct MacroData {
  * set by the app: the text in the clipboard (UTF-8), for {clipboard}
  */
 extern string (*macroClipboardText)();
+/// Pure, bounded platform functions such as lunar dates, arithmetic and currency words.
+extern bool (*macroValueResolver)(const string& name, const string& argument, string& value);
 
 /**
  * Call when you need to load macro data from disk
@@ -42,6 +44,8 @@ void getMacroSaveData(vector<Byte>& outData);
  * Use to find full text by macro
  */
 bool findMacro(vector<Uint32>& key, vector<Uint32>& macroContentCode);
+/// Exact physical text, optionally "alias:argument". 1 expanded, 0 not a macro, -1 invalid/missing argument.
+int resolveMacroInput(const string& text, vector<Uint32>& macroContentCode);
 
 /**
  * check has this macro or not
@@ -79,5 +83,9 @@ bool macrosUseClipboard();
  * {date} 31/10/2026, {time} 14:05, {weekday} Thứ Bảy, {day} 31, {month} 10, {year} 2026, {clipboard} the text in the clipboard
  */
 string fillMacroDynamicValues(const string& content);
+/// Single expansion path for automatic typing and definition preview.
+/// Substituted arguments/clipboard are data and are never parsed again as templates.
+bool expandMacroContent(const string& content, string& output,
+                        const string* argument=nullptr, const string* clipboard=nullptr);
 
 #endif /* Macro_h */

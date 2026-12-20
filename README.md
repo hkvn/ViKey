@@ -17,6 +17,7 @@ ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ g
 
 ## Điểm mới so với OpenKey
 - Cửa sổ cài đặt mới theo phong cách System Settings của macOS, hỗ trợ giao diện sáng / tối.
+- Tuỳ chọn nhấn riêng **Fn / 🌐** để chuyển Việt–Anh trong *Cài đặt → Bộ gõ → Phím tắt*. Đặt **Press Fn / 🌐 key to → Do Nothing** trong cài đặt Bàn phím của macOS trước khi bật; các tổ hợp Fn với phím khác vẫn hoạt động.
 - Báo cho bạn biết khi một ứng dụng bật **Secure Input** làm bộ gõ không gõ được, và cách khắc phục.
 - Kiểm tra bản mới qua GitHub Releases của ViKey.
 - Khởi động cùng macOS hoạt động trở lại (dùng SMAppService, không cần ứng dụng phụ).
@@ -26,6 +27,7 @@ ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ g
 - Nhận biết đúng nơi bạn đang gõ, cả các bảng nổi như Spotlight, Alfred, Raycast, bảng emoji: chế độ gõ nhớ theo ứng dụng và danh sách "luôn dùng English" áp dụng đúng cho chúng.
 - Gõ tắt có **giá trị tự động** (ngày, giờ, thứ, nội dung clipboard), nhập file gõ tắt của UniKey, EVKey và Thay thế văn bản của macOS, **đồng bộ gõ tắt** giữa các máy Mac qua iCloud Drive.
 - Cửa sổ **Chẩn đoán**: xem nhanh vì sao không gõ được và sao chép báo cáo để báo lỗi.
+- **Trợ lý gõ**: từ điển cá nhân theo ứng dụng, English tạm thời cho cả cụm, sửa từ đã gõ và gợi ý có dấu theo yêu cầu.
 - Nhận phím trên luồng riêng: gõ không bị chậm khi ViKey đang mở cửa sổ hoặc hộp thoại.
 - Cửa sổ Gõ tắt (có tìm kiếm) và Công cụ chuyển mã mới.
 - Sửa nhiều lỗi: chuyển mã ký tự cuối, chữ hoa khi chuyển mã, chính tả "uych", gõ trong Spotlight, bộ gõ bị tắt sau khi chuyển mã nhanh,...
@@ -54,7 +56,8 @@ ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ g
 
 **Gõ tắt**
 - Gõ tắt không giới hạn độ dài (gõ tắt của macOS chỉ tới 20 ký tự), tìm kiếm, nhập / xuất danh sách ra file.
-- Giá trị tự động, điền mỗi lần gõ: `{date}` (31/10/2026), `{time}` (14:05), `{weekday}` (Thứ Bảy), `{day}`, `{month}`, `{year}`, `{clipboard}` (nội dung đang sao chép). Ví dụ `nn` → `Hà Nội, ngày {day} tháng {month} năm {year}`. Bấm nút `{ }` cạnh ô nội dung để chèn.
+- Macro tự thay ngay trong ứng dụng khi gõ từ tắt rồi nhấn Space. Nội dung có thể chứa `{date}`, `{time}`, `{weekday}`, `{day}`, `{month}`, `{year}`, `{clipboard}`, **`{lunar}`** (ngày âm), `{date:+1}`, `{calc:2+3}`, `{tien:1250000}`, `{uuid}`, `{unicode:1F600}` và `{emoji:heart}`. Bấm nút `{ }` hoặc **Mẫu macro** trong bảng gõ tắt; có xem trước kết quả. [Hướng dẫn macro](docs/macros.md).
+- Macro nhận tham số bằng `{arg}`: chẳng hạn `;tinh` → `{calc:{arg}}`; gõ `;tinh:2+3` rồi Space sẽ ra `5`. Có sẵn mẫu `;al`, `;ngay`, `;mai`, `;gio`, `;uuid`, `;tinh`, `;tien`, `;so`, `;unicode`, `;tim`, `;kyhieu`; không ghi đè macro đã có.
 - Nhập file gõ tắt của UniKey (`ukmacro.txt`), EVKey (`evkmacro.txt`), OpenKey, hoặc các mục Thay thế văn bản của macOS (chọn các mục trong *System Settings → Keyboard → Text Replacements*, kéo ra Finder để có file `.plist`). File xuất ra dùng được với UniKey, EVKey và OpenKey.
 - Đồng bộ gõ tắt giữa các máy Mac: bật trong *Cài đặt → Gõ tắt → Đồng bộ*. ViKey lưu danh sách vào file `ViKey Macros.json` trong iCloud Drive (hoặc thư mục bạn chọn, như Dropbox). Khi hai máy cùng sửa, ViKey gộp hai danh sách chứ không ghi đè.
 - Dùng gõ tắt cả khi tắt tiếng Việt, tự viết hoa theo phím tắt.
@@ -66,6 +69,13 @@ ViKey dùng kỹ thuật `Backspace`, không bị lỗi gạch chân như bộ g
 - Sửa lỗi gợi ý trên trình duyệt và Excel, sửa lỗi trên Chromium (beta).
 - Chế độ "Gửi từng phím" cho ứng dụng không tương thích.
 - Tương thích Telex trên layout khác (Dvorak, Colemak,...).
+
+**Trợ lý gõ** — cấu hình trong tab *Trợ lý gõ*, [hướng dẫn chi tiết](docs/typing-tools.md).
+- `⌃⌥V` bật Tiếng Việt; `⌃⌥E` bật English. Nhấn nhiều lần vẫn giữ đúng chế độ đó.
+- `⌃⌥L` giữ nguyên English cho cả cụm, kể cả dấu cách; Enter, Esc, click hoặc chuyển ứng dụng kết thúc chế độ tạm thời. Nhấn lại phím tắt để kết thúc sớm.
+- `⌃⌥R` xem các cách sửa từ ngay trước con trỏ hoặc đoạn đã bôi đen: gõ lại bằng Telex/VNI, thêm dấu từ từ điển, hoàn thành từ, sửa gần đúng hoặc bỏ dấu. Chọn kết quả rồi Enter để chèn; có nút hoàn tác lần chèn trước.
+- Từ điển giữ nguyên thuật ngữ, tên, mã sản phẩm; thêm gợi ý sửa riêng, áp dụng toàn bộ hoặc theo từng ứng dụng. Nhận diện email, URL, tên file và camelCase là tuỳ chọn riêng.
+- Các gợi ý chạy tại máy và không tự áp dụng. Chèn bản sửa trực tiếp cần ứng dụng cung cấp ô nhập qua Accessibility; nếu không có, dùng nút Sao chép.
 
 **Công cụ chuyển mã:** chuyển văn bản trong clipboard giữa các bảng mã (ví dụ VNI, TCVN3 sang Unicode), có phím tắt chuyển mã nhanh.
 
@@ -84,7 +94,7 @@ Danh sách các phiên bản: [Releases](https://github.com/hkvn/ViKey/releases)
 ## Không gõ được tiếng Việt?
 Mở menu ViKey → **Chẩn đoán…**: cửa sổ này cho biết quyền Accessibility, Secure Input, ứng dụng đang nhận phím, bộ gõ khác đang chạy,... Bấm **Sao chép báo cáo** để gửi kèm khi báo lỗi (báo cáo không chứa nội dung bạn gõ).
 
-- **Biểu tượng ổ khoá trên thanh menu:** một ứng dụng đang bật Secure Input (ô mật khẩu, "Secure Keyboard Entry" của Terminal / iTerm / Ghostty, trình quản lý mật khẩu,...). Bấm vào biểu tượng ViKey để xem cách khắc phục. macOS không cho biết ứng dụng nào bật Secure Input, nó có thể là một ứng dụng chạy nền. Nếu dùng Ghostty: thêm `macos-auto-secure-input = false` vào file cấu hình của Ghostty, vì Ghostty tự bật Secure Input khi đoán là bạn gõ mật khẩu và hay đoán sai.
+- **Biểu tượng ổ khoá trên thanh menu:** một ứng dụng đang bật Secure Input (ô mật khẩu, "Secure Keyboard Entry" của Terminal / iTerm / Ghostty, trình quản lý mật khẩu,...). Bấm vào biểu tượng ViKey để xem cách khắc phục, hoặc mở **Chẩn đoán…** để xem tên và PID **macOS báo — chưa xác minh**, thời điểm ViKey phát hiện và ứng dụng phía trước khi phát hiện lần đầu. Mốc này được giữ nguyên khi bạn chuyển ứng dụng, đến khi Secure Input tắt. Nếu ViKey khởi động khi Secure Input đã bật, đây chỉ là thời điểm ViKey bắt đầu quan sát. macOS có thể báo ứng dụng phía trước thay vì ứng dụng thực sự bật Secure Input; các tên này chỉ là đầu mối, kể cả `loginwindow`. Bấm **Mở [ứng dụng]** để kiểm tra, tắt Secure Keyboard Entry hoặc đóng ô mật khẩu, rồi xem Secure Input có chuyển sang **Tắt** không để xác nhận. Nếu dùng Ghostty: thêm `macos-auto-secure-input = false` vào file cấu hình của Ghostty, vì Ghostty tự bật Secure Input khi đoán là bạn gõ mật khẩu và hay đoán sai.
 - **Mất quyền Accessibility:** vào *System Settings → Privacy & Security → Accessibility*, xoá `ViKey` bằng nút "−", rồi mở lại ViKey để cấp quyền.
 - **Bộ gõ khác đang chạy:** tắt các bộ gõ tiếng Việt khác.
 

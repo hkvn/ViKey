@@ -35,6 +35,9 @@ swiftc -O -suppress-warnings -target "$(uname -m)-apple-macos13.0" \
     -import-objc-header "$APP_SOURCES/OpenKey-Bridging-Header.h" -I"$APP_SOURCES" -I"$ENGINE" \
     "$APP_SOURCES/SettingsModel.swift" "$APP_SOURCES/SettingsView.swift" "$APP_SOURCES/SettingsWindowController.swift" \
     "$APP_SOURCES/AppsModel.swift" "$APP_SOURCES/MacroFile.swift" "$APP_SOURCES/MacroSync.swift" \
+    "$APP_SOURCES/MacroFunctions.swift" "$APP_SOURCES/MacroWindow.swift" "$APP_SOURCES/SecureInputState.swift" \
+    "$APP_SOURCES/TypingToolsModel.swift" "$APP_SOURCES/QuickTools.swift" \
+    "$APP_SOURCES/VietnameseLunarCalendar.swift" "$APP_SOURCES/TypingToolsWindow.swift" \
     Tests/settings/SettingsModelTests.swift "$OUT"/objects/*.o -lc++ -o "$OUT/settings-tests"
 "$OUT/settings-tests"
 #remove the test settings domain (macOS keeps an empty file)
